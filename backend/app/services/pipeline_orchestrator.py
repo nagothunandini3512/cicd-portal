@@ -40,7 +40,11 @@ from app.services.jenkins_job_generator import (
     generate_single_branch_job_xml,
 )
 from app.services.jenkins_service import JenkinsClient
-from app.services.jenkinsfile_generator import generate_jenkinsfile_for_branch
+from app.services.jenkinsfile_generator import (
+    generate_jenkinsfile_for_branch,
+    resolve_agent_provisioning_mode,
+    validate_pipeline_containers,
+)
 from app.services.notification_connector_service import sync_pipeline_approval_resources
 from app.services.python_runtime_service import validate_and_collect_pipeline_python_runtimes
 
@@ -434,6 +438,18 @@ def execute_pipeline_creation(db: Session, task_id: str) -> None:
         _update_step(db, task, "generating_jenkinsfile", "RUNNING", "Validating runtimes & generating declarative Jenkinsfile")
         is_multibranch = pipeline.pipeline_type == "Multibranch"
         branch_cfg = pipeline.branch_configuration or {}
+        try:
+            validate_pipeline_containers(
+                pipeline.pipeline_configuration or {},
+                branch_cfg,
+                pipeline_type=pipeline.pipeline_type,
+                target_branch=target_branch_only,
+            )
+        except ValueError as container_exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(container_exc),
+            )
         validated_python_runtimes = validate_and_collect_pipeline_python_runtimes(
             pipeline.pipeline_configuration or {},
             branch_cfg,
@@ -561,9 +577,15 @@ def execute_pipeline_creation(db: Session, task_id: str) -> None:
                     cred_summary += f" | Approval connectors={len(appr_res.get('synced_connectors', []))}, approvers={len(appr_res.get('synced_approvers', []))}"
         except Exception as appr_exc:
             cred_summary += f" | Approval sync note: {sanitize_log_line(str(getattr(appr_exc, 'detail', appr_exc)))[:120]}"
+        mb_branch_configs = (branch_cfg.get("branchConfigs") or {}) if isinstance(branch_cfg, dict) else {}
         for rt in validated_python_runtimes:
-            pod_res = jenkins_client.ensure_python_pod_template(rt["version"])
-            cred_summary += f" | Python pod '{pod_res['agent_label']}' ({pod_res['image']})"
+            rt_branch = rt.get("branch") or ""
+            rt_branch_cfg = mb_branch_configs.get(rt_branch) or {}
+            if resolve_agent_provisioning_mode(pipe_cfg, rt_branch_cfg) == "predefined":
+                pod_res = jenkins_client.ensure_python_pod_template(rt["version"])
+                cred_summary += f" | Python pod '{pod_res['agent_label']}' ({pod_res['image']})"
+            else:
+                cred_summary += f" | Dynamic K8s pod python:{rt['version']}-slim"
 
         required_aws_cred_ids: List[str] = []
         if aws_auth_mode_default != "iam_instance_role" and infra_defs.get("awsCredentialsId"):

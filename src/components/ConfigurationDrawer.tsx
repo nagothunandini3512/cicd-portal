@@ -45,7 +45,9 @@ import {
 } from '../utils/commandGenerator';
 import {
   isCommandContainerConfigurable,
+  resolveDynamicKubernetesPodSpec,
   resolveSelectedAgentContext,
+  validateContainerImage,
   validateK8sContainerName,
   validateK8sCpuQuantity,
   validateK8sMemoryQuantity,
@@ -466,8 +468,9 @@ export const ConfigurationDrawer: React.FC<ConfigurationDrawerProps> = ({
             setError(nameErr);
             return;
           }
-          if (!(cc.image || '').trim()) {
-            setError('Custom Container Image is required (e.g., alpine:3.19 or golang:1.22-alpine).');
+          const imgErr = validateContainerImage(cc.image || '');
+          if (imgErr) {
+            setError(imgErr);
             return;
           }
           const cpuErr = validateK8sCpuQuantity(cc.cpuLimit || '');
@@ -480,6 +483,26 @@ export const ConfigurationDrawer: React.FC<ConfigurationDrawerProps> = ({
             setError(memErr);
             return;
           }
+        }
+        const candidateStep: PipelineStep = {
+          ...draftStep,
+          name: draftStep.name.trim(),
+          identifier: draftStep.identifier || slugifyIdentifier(draftStep.name),
+        };
+        const candidateStages = (stages && stages.length > 0 ? stages : [stage]).map((st) =>
+          st.id === stage.id
+            ? {
+                ...st,
+                steps: (st.steps || []).some((sp) => sp.id === candidateStep.id)
+                  ? st.steps.map((sp) => (sp.id === candidateStep.id ? candidateStep : sp))
+                  : [...(st.steps || []), candidateStep],
+              }
+            : st
+        );
+        const podCheck = resolveDynamicKubernetesPodSpec(pipeline, activeBranch, candidateStages);
+        if (podCheck.validationErrors.length > 0) {
+          setError(podCheck.validationErrors[0]);
+          return;
         }
       }
       onSaveStep(stage.id, {

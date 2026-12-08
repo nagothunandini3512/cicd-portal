@@ -47,6 +47,7 @@ import {
   createStepFromCatalog,
 } from '../data/stepCatalog';
 import {
+  AgentProvisioningMode,
   BranchBuildConfig,
   BranchBuildTool,
   BranchLanguage,
@@ -78,6 +79,10 @@ import {
   toRepoRelativeDir,
   validateApplicationDirectory,
 } from '../utils/appDirectory';
+import {
+  resolveAgentProvisioningMode,
+  resolveDynamicKubernetesPodSpec,
+} from '../utils/agentContainers';
 
 const APP_DIR_STEP_TYPES = new Set<string>([
   'MavenBuild',
@@ -415,7 +420,53 @@ export const PipelineStudioPage: React.FC = () => {
     'main';
 
   const syncDraft = (next: Pipeline) => {
-    setDraft(next);
+    const mode = next.pipelineMode || (next.multibranchConfig ? 'Multibranch' : 'SingleBranch');
+    const nextGenerated: Record<string, GeneratedJenkinsfileRecord> = {
+      ...(next.generatedJenkinsfiles || {}),
+    };
+    if (mode === 'Multibranch' && next.multibranchConfig) {
+      const branchesToRecalc =
+        isBranchWorkspace && activeBranch
+          ? [activeBranch]
+          : next.multibranchConfig.selectedBranches || [];
+      for (const br of branchesToRecalc) {
+        const bCfg = next.multibranchConfig.branchConfigs[br];
+        if (!bCfg) continue;
+        const content = generateExecutableJenkinsfile(next, br);
+        const existingRec = nextGenerated[br];
+        nextGenerated[br] = {
+          ...(existingRec || { status: 'Generated' as const }),
+          branch: br,
+          jenkinsfilePath:
+            bCfg.jenkinsfilePath ||
+            next.multibranchConfig.defaultJenkinsfilePath ||
+            deriveJenkinsfilePath(next.applicationDirectory),
+          content,
+          contentHash: String(content.length),
+          status: existingRec?.status || 'Generated',
+        };
+      }
+    } else {
+      const br =
+        next.singleBranch ||
+        next.singleBranchRepo?.branch ||
+        next.gitSource?.branch ||
+        'main';
+      const content = generateExecutableJenkinsfile(next, br);
+      const existingRec = nextGenerated[br];
+      nextGenerated[br] = {
+        ...(existingRec || { status: 'Generated' as const }),
+        branch: br,
+        jenkinsfilePath:
+          next.singleBranchRepo?.jenkinsfilePath ||
+          next.gitSource?.yamlPath ||
+          deriveJenkinsfilePath(next.applicationDirectory),
+        content,
+        contentHash: String(content.length),
+        status: existingRec?.status || 'Generated',
+      };
+    }
+    setDraft({ ...next, generatedJenkinsfiles: nextGenerated });
     setDirty(true);
   };
 
@@ -1551,7 +1602,7 @@ export const PipelineStudioPage: React.FC = () => {
                   </div>
 
                   <YAMLCodeEditor
-                    key={`jf-${effectivePreviewBranch}-${draft.updatedAt}-${provisionedNexusUrl}`}
+                    key={`jf-${effectivePreviewBranch}-${provisionedNexusUrl}`}
                     value={generateExecutableJenkinsfile(draft, effectivePreviewBranch)}
                     onChange={() => {}}
                     onValidate={() => ({ valid: true, errors: [] })}
@@ -1884,6 +1935,41 @@ export const PipelineStudioPage: React.FC = () => {
                                 }
                                 className="w-full px-2.5 py-1.5 rounded bg-[#F4F7FA] border border-[#CBD5E1] text-xs text-[#0C3346] font-mono"
                               />
+                            </div>
+                          </div>
+
+                          <div className="pt-2 border-t border-[#DCE4EC] grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                            <div>
+                              <label className="block text-[11px] text-[#475569] mb-1">
+                                Kubernetes Agent Provisioning
+                              </label>
+                              <select
+                                value={resolveAgentProvisioningMode(draft, activeBranchCfg)}
+                                onChange={(e) => {
+                                  const nextMode = e.target.value as AgentProvisioningMode;
+                                  updateBranchConfig({
+                                    agentMode: nextMode,
+                                    agentConfig: {
+                                      ...(activeBranchCfg.agentConfig || {}),
+                                      mode: nextMode,
+                                    },
+                                  });
+                                }}
+                                className="w-full px-2.5 py-1.5 rounded bg-[#F4F7FA] border border-[#CBD5E1] text-xs text-[#0C3346]"
+                              >
+                                <option value="dynamic">Dynamic Kubernetes Agent (Recommended)</option>
+                                <option value="predefined">Predefined Agent Template (Legacy)</option>
+                              </select>
+                            </div>
+                            <div className="text-[11px] text-[#475569] bg-[#F8FAFC] border border-[#CBD5E1] rounded px-3 py-2">
+                              <div className="font-semibold text-[#0C3346]">
+                                Resolved Containers ({activeBranch})
+                              </div>
+                              <div className="font-mono mt-0.5 break-all">
+                                {resolveDynamicKubernetesPodSpec(draft, activeBranch)
+                                  .containers.map((c) => `${c.name} (${c.image})`)
+                                  .join(', ')}
+                              </div>
                             </div>
                           </div>
 
@@ -2475,6 +2561,47 @@ export const PipelineStudioPage: React.FC = () => {
                                 <option value="AbortOldest">Abort Oldest Running Execution</option>
                                 <option value="RejectNew">Reject New Triggers</option>
                               </select>
+                            </div>
+                          </div>
+
+                          <div className="pt-3 border-t border-[#DCE4EC] space-y-2">
+                            <h4 className="text-xs font-semibold text-[#0C3346]">
+                              Kubernetes Agent Provisioning
+                            </h4>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                              <div>
+                                <label className="block text-xs text-[#0F2433] mb-1">
+                                  Provisioning Mode
+                                </label>
+                                <select
+                                  value={resolveAgentProvisioningMode(draft)}
+                                  onChange={(e) => {
+                                    const nextMode = e.target.value as AgentProvisioningMode;
+                                    syncDraft({
+                                      ...draft,
+                                      agentMode: nextMode,
+                                      agentConfig: {
+                                        ...(draft.agentConfig || {}),
+                                        mode: nextMode,
+                                      },
+                                    });
+                                  }}
+                                  className="w-full px-3 py-2 rounded bg-[#F4F7FA] border border-[#CBD5E1] text-xs text-[#0C3346]"
+                                >
+                                  <option value="dynamic">Dynamic Kubernetes Agent (Recommended)</option>
+                                  <option value="predefined">Predefined Agent Template (Legacy)</option>
+                                </select>
+                              </div>
+                              <div className="text-[11px] text-[#475569] bg-[#F8FAFC] border border-[#CBD5E1] rounded px-3 py-2">
+                                <div className="font-semibold text-[#0C3346]">
+                                  Active Pod Containers
+                                </div>
+                                <div className="font-mono mt-0.5 break-all">
+                                  {resolveDynamicKubernetesPodSpec(draft, effectivePreviewBranch)
+                                    .containers.map((c) => c.name)
+                                    .join(', ')}
+                                </div>
+                              </div>
                             </div>
                           </div>
                         </>

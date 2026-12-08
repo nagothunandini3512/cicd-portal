@@ -34,6 +34,7 @@ import {
   normalizeApplicationDirectory,
   normalizeJenkinsfilePath,
 } from '../utils/appDirectory';
+import { resolveDynamicKubernetesPodSpec } from '../utils/agentContainers';
 
 export interface ToastMessage {
   id: string;
@@ -231,6 +232,8 @@ function mapBackendPipelineToUi(
     infraProvider: cfg.infraProvider,
     infraAwsDefaults: cfg.infraAwsDefaults,
     pipelineMode: isMultibranch ? 'Multibranch' : 'SingleBranch',
+    agentMode: cfg.agentMode || bCfg.agentMode,
+    agentConfig: cfg.agentConfig || bCfg.agentConfig,
     applicationDirectory: normalizeApplicationDirectory(
       cfg.applicationDirectory || bCfg.applicationDirectory || './'
     ),
@@ -884,6 +887,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
+      const branchesToValidate =
+        isMb && pipeline.multibranchConfig
+          ? targetBranch
+            ? [targetBranch]
+            : pipeline.multibranchConfig.selectedBranches || ['main']
+          : [singleBranchName];
+      for (const bName of branchesToValidate) {
+        const podSpec = resolveDynamicKubernetesPodSpec(pipeline, bName);
+        if (podSpec.validationErrors.length > 0) {
+          const msg = `${isMb ? `Branch "${bName}": ` : ''}${podSpec.validationErrors[0]}`;
+          addToast({ type: 'error', title: 'Invalid Container Configuration', description: msg });
+          throw new Error(msg);
+        }
+      }
+
       // Build generated Jenkinsfile preview locally for instant YAML / Jenkinsfile tab visibility
       const nextVersion = (pipeline.currentConfigVersion || 0) + 1;
       const generatedMap = { ...(pipeline.generatedJenkinsfiles || {}) };
@@ -955,6 +973,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           orgId: pipeline.orgId,
           applicationType: pipeline.applicationType,
           applicationDirectory: appDir,
+          agentMode: pipeline.agentMode || pipeline.agentConfig?.mode,
+          agentConfig: pipeline.agentConfig,
           infraProvider: pipeline.infraProvider,
           infraAwsDefaults: pipeline.infraAwsDefaults,
           singleBranch: singleBranchName,

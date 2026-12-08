@@ -667,6 +667,7 @@ def _render_step_lines(
     pipeline_cfg: Dict[str, Any],
     nexus_base_url: str = "",
     sonar_step_index: int = 0,
+    agent_mode: str = "dynamic",
 ) -> List[str]:
     inline_cmds = load_inline_commands()
     stype = step.get("type", "")
@@ -789,7 +790,7 @@ def _render_step_lines(
         cmd = _resolve_inline_command(step, branch_cfg, pipeline_cfg, inline_cmds, nexus_base_url=nexus_base_url)
         runner = c.get("scannerConfig") or "sonar-scanner"
         sh_line = _format_sh_line(cmd)
-        if runner == "sonar-scanner":
+        if runner == "sonar-scanner" and agent_mode == "predefined":
             inner = [
                 "withSonarQubeEnv('sonar-server') {",
                 '  withEnv(["PATH+SONAR=${tool \'SonarScanner\'}/bin"]) {',
@@ -931,8 +932,20 @@ def _render_step_lines(
     wrapped: List[str] = [sh_line]
     if work_dir and work_dir != ".":
         wrapped = [f"dir('{_escape_single(work_dir)}') {{", *[f"  {line}" for line in wrapped], "}"]
-    if stype.startswith("Python"):
-        wrapped = ["container('python') {", *[f"  {line}" for line in wrapped], "}"]
+    if stype == "IaCSecurityScanning":
+        scanner = (c.get("iacScanner") or "tfsec").lower()
+        if scanner == "trivy-config":
+            wrapped = [re.sub(r"\btrivy-config\b", "trivy config", line) for line in wrapped]
+        elif scanner == "tfsec":
+            wrapped = [
+                re.sub(r"tfsec ([^\s'\"]+)", r"if command -v tfsec >/dev/null 2>&1; then tfsec \1; else trivy config \1; fi", line)
+                for line in wrapped
+            ]
+    if agent_mode == "predefined":
+        if stype.startswith("Python"):
+            wrapped = ["container('python') {", *[f"  {line}" for line in wrapped], "}"]
+        elif stype.startswith("Npm") or stype.startswith("Node") or stype == "YarnInstall":
+            wrapped = ["container('node') {", *[f"  {line}" for line in wrapped], "}"]
     if requires_aws:
         aws_auth_mode = c.get("awsAuthMode") or branch_cfg.get("awsAuthMode") or infra_defs.get("awsAuthMode") or "jenkins_aws_credentials"
         aws_cred_id = _normalize_jenkins_credential_id(
@@ -955,26 +968,27 @@ def _render_step_lines(
             "}",
         ]
 
-    if stype in ("TerraformInit", "TerraformFormat", "TerraformValidate", "TerraformPlan", "TerraformApply", "TerraformDestroy"):
-        wrapped = [
-            "container('terraform') {",
-            *[f"  {line}" for line in wrapped],
-            "}",
-        ]
-    elif stype == "IaCSecurityScanning":
-        scanner = (c.get("iacScanner") or "tfsec").lower()
-        if scanner == "checkov":
-            wrapped = ["container('checkov') {", *[f"  {line}" for line in wrapped], "}"]
-        elif scanner in ("trivy-config", "tfsec"):
-            wrapped = ["container('trivy') {", *[f"  {line}" for line in wrapped], "}"]
-    elif stype in ("ExecuteCommand", "RunCommand"):
-        target_container = _resolve_step_container_name(step)
-        if target_container and not any(f"container('{target_container}')" in line for line in wrapped):
+    if agent_mode == "predefined":
+        if stype in ("TerraformInit", "TerraformFormat", "TerraformValidate", "TerraformPlan", "TerraformApply", "TerraformDestroy"):
             wrapped = [
-                f"container('{_escape_single(target_container)}') {{",
+                "container('terraform') {",
                 *[f"  {line}" for line in wrapped],
                 "}",
             ]
+        elif stype == "IaCSecurityScanning":
+            scanner = (c.get("iacScanner") or "tfsec").lower()
+            if scanner == "checkov":
+                wrapped = ["container('checkov') {", *[f"  {line}" for line in wrapped], "}"]
+            elif scanner in ("trivy-config", "tfsec"):
+                wrapped = ["container('trivy') {", *[f"  {line}" for line in wrapped], "}"]
+        elif stype in ("ExecuteCommand", "RunCommand"):
+            target_container = _resolve_step_container_name(step)
+            if target_container and not any(f"container('{target_container}')" in line for line in wrapped):
+                wrapped = [
+                    f"container('{_escape_single(target_container)}') {{",
+                    *[f"  {line}" for line in wrapped],
+                    "}",
+                ]
 
     return wrapped
 
@@ -1190,6 +1204,286 @@ def _render_approval_step_lines(
     return lines
 
 
+SHARED_WORKSPACE_WORKING_DIR = "/home/jenkins/agent"
+DEFAULT_JNLP_IMAGE = "jenkins/inbound-agent:latest"
+_SLEEP_POSIX_CMD = ["/bin/sh", "-c", "sleep 8640000"]
+_KANIKO_CMD = [
+    "/busybox/sh",
+    "-c",
+    "mkdir -p /bin && ln -sf /busybox/* /bin/ && while true; do /busybox/sleep 3600; done",
+]
+
+_OCI_IMAGE_RE = re.compile(
+    r"^(?:[a-zA-Z0-9._-]+(?::\d+)?/)?[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*(?::[\w][\w.-]{0,127})?(?:@sha256:[a-fA-F0-9]{64})?$"
+)
+_K8S_CONTAINER_NAME_RE = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+_K8S_CPU_RE = re.compile(r"^\d+(?:\.\d+)?m?$")
+_K8S_MEM_RE = re.compile(r"^\d+(?:\.\d+)?(?:Ki|Mi|Gi|Ti|Pi|Ei|K|M|G|T|P|E|k|m|g|t|p|e)?$")
+
+
+def validate_k8s_container_name(name: str) -> str:
+    clean = str(name or "").strip()
+    if not clean:
+        return "Container Name is required."
+    if clean == "jnlp":
+        return 'Container Name "jnlp" is reserved for Jenkins agent remoting.'
+    if len(clean) > 63:
+        return "Container Name must be 63 characters or fewer."
+    if not _K8S_CONTAINER_NAME_RE.match(clean):
+        return "Container Name must be lowercase alphanumeric or hyphens (e.g., my-tool)."
+    return ""
+
+
+def validate_container_image(image: str) -> str:
+    clean = str(image or "").strip()
+    if not clean:
+        return "Container Image is required."
+    if re.search(r"\s", clean):
+        return "Container Image cannot contain whitespace."
+    if re.search(r"['\"`$;|&<>\\]", clean):
+        return "Container Image contains invalid characters."
+    if not _OCI_IMAGE_RE.match(clean):
+        return f'Container Image "{clean}" must be a valid OCI image reference.'
+    return ""
+
+
+def validate_k8s_cpu_quantity(val: str) -> str:
+    clean = str(val or "").strip()
+    if not clean:
+        return ""
+    if not _K8S_CPU_RE.match(clean):
+        return "CPU Limit must be a valid Kubernetes quantity (e.g., 500m, 1, 2)."
+    return ""
+
+
+def validate_k8s_memory_quantity(val: str) -> str:
+    clean = str(val or "").strip()
+    if not clean:
+        return ""
+    if not _K8S_MEM_RE.match(clean):
+        return "Memory Limit must be a valid Kubernetes quantity (e.g., 512Mi, 1Gi, 2G)."
+    return ""
+
+
+def resolve_agent_provisioning_mode(
+    pipeline_cfg: Dict[str, Any],
+    branch_cfg: Dict[str, Any] | None = None,
+) -> str:
+    b_cfg = branch_cfg or {}
+    raw = (
+        ((b_cfg.get("agentConfig") or {}).get("mode") if isinstance(b_cfg.get("agentConfig"), dict) else None)
+        or b_cfg.get("agentMode")
+        or ((pipeline_cfg.get("agentConfig") or {}).get("mode") if isinstance(pipeline_cfg.get("agentConfig"), dict) else None)
+        or pipeline_cfg.get("agentMode")
+        or "dynamic"
+    )
+    return "predefined" if str(raw).strip().lower() == "predefined" else "dynamic"
+
+
+def _build_known_tool_container(
+    name: str,
+    jdk_version: str = "21",
+    python_version: str = "3.12",
+    node_version: str = "22",
+    terraform_version: str = "1.9",
+) -> Dict[str, Any] | None:
+    jdk = re.sub(r"[^0-9]", "", str(jdk_version or "21")) or "21"
+    py = str(python_version or "3.12").strip() or "3.12"
+    node = re.sub(r"[^0-9.]", "", str(node_version or "22")) or "22"
+    tf = str(terraform_version or "1.9").strip() or "1.9"
+
+    mapping: Dict[str, Dict[str, Any]] = {
+        "jnlp": {"name": "jnlp", "image": DEFAULT_JNLP_IMAGE, "command": [], "tty": False},
+        "maven": {"name": "maven", "image": f"maven:3.9-eclipse-temurin-{jdk}", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "gradle": {"name": "gradle", "image": f"gradle:8.10-jdk{jdk}", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "python": {"name": "python", "image": f"python:{py}-slim", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "node": {"name": "node", "image": f"node:{node}-bookworm-slim", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "kaniko": {"name": "kaniko", "image": "gcr.io/kaniko-project/executor:debug", "command": _KANIKO_CMD, "tty": True},
+        "trivy": {"name": "trivy", "image": "aquasec/trivy:latest", "command": ["sleep", "8640000"], "tty": True},
+        "checkov": {"name": "checkov", "image": "bridgecrew/checkov:latest", "command": ["sleep", "8640000"], "tty": True},
+        "sonar-scanner": {"name": "sonar-scanner", "image": "sonarsource/sonar-scanner-cli:latest", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "gitleaks": {"name": "gitleaks", "image": "zricethezav/gitleaks:latest", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "semgrep": {"name": "semgrep", "image": "semgrep/semgrep:latest", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "snyk": {"name": "snyk", "image": "snyk/snyk:node", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "terraform": {"name": "terraform", "image": f"hashicorp/terraform:{tf}", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "aws-cli": {"name": "aws-cli", "image": "amazon/aws-cli:latest", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "cfn-lint": {"name": "cfn-lint", "image": "cytopia/cfn-lint:latest", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "ansible": {"name": "ansible", "image": "cytopia/ansible:latest", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "kubeconform": {"name": "kubeconform", "image": "ghcr.io/yannh/kubeconform:latest", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "kubectl": {"name": "kubectl", "image": "alpine/kubectl:1.31.2", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "helm": {"name": "helm", "image": "alpine/helm:3.16.2", "command": _SLEEP_POSIX_CMD, "tty": True},
+        "argocd": {"name": "argocd", "image": "quay.io/argoproj/argocd:v2.12.3", "command": _SLEEP_POSIX_CMD, "tty": True},
+    }
+    tpl = mapping.get(name)
+    return dict(tpl) if tpl else None
+
+
+def _is_step_skipped_by_branch_policy(
+    step: Dict[str, Any],
+    branch_cfg: Dict[str, Any],
+    pipeline_cfg: Dict[str, Any],
+) -> bool:
+    if step.get("enabled") is False:
+        return True
+    stype = step.get("type", "")
+    c = step.get("config") or {}
+    mb = pipeline_cfg.get("multibranchConfig") or {}
+    sec_raw = branch_cfg.get("securityOverride") or {}
+    sec_override = sec_raw if isinstance(sec_raw, dict) and sec_raw.get("enabled") else None
+    global_sec = mb.get("globalSecurity") or {}
+
+    if stype in ("TrivyFSScan", "TrivyImageScan"):
+        scan_type = c.get("scanType") or ("image" if stype == "TrivyImageScan" else "fs")
+        if scan_type == "fs":
+            return not bool(sec_override.get("trivyFsScan") if sec_override else global_sec.get("trivyFsScan", True))
+        return not bool(sec_override.get("trivyImageScan") if sec_override else global_sec.get("trivyImageScan", True))
+    if stype == "SonarQubeScan" and sec_override and not sec_override.get("sonarQubeScan"):
+        return True
+    if stype == "QualityGate" and sec_override and not sec_override.get("sonarQubeQualityGate"):
+        return True
+    cont = mb.get("containerization") or {}
+    if stype in ("DockerBuildAndTag", "ContainerImageBuild"):
+        if cont and not cont.get("enableDockerBuildAndTag") and not c.get("imageName"):
+            return True
+    if stype == "DockerPush":
+        if cont and not cont.get("enableDockerPush") and not c.get("registryUrl") and not c.get("imageName"):
+            return True
+    if stype in ("MavenDeployNexus", "NodePublish", "GradlePublishNexus", "PythonPublish"):
+        pub = branch_cfg.get("artifactPublishing") or {}
+        if branch_cfg and pub and not pub.get("enabled") and not c.get("nexusRepo"):
+            return True
+    return False
+
+
+def _resolve_executable_step_container_target(
+    step: Dict[str, Any],
+    branch_cfg: Dict[str, Any],
+    pipeline_cfg: Dict[str, Any],
+    all_active_steps: List[Dict[str, Any]],
+) -> str:
+    if _is_step_skipped_by_branch_policy(step, branch_cfg, pipeline_cfg):
+        return ""
+
+    stype = str(step.get("type") or "")
+    c = step.get("config") or {}
+
+    if stype in (
+        "ManualApproval",
+        "EnvironmentApproval",
+        "DeploymentApproval",
+        "QualityGate",
+        "Wait",
+        "ConditionalExecutionStep",
+    ):
+        return ""
+
+    if stype in ("ExecuteCommand", "RunCommand"):
+        mode = str(c.get("containerMode") or "default").strip()
+        if mode == "existing":
+            return str(c.get("existingContainerName") or "").strip()
+        if mode == "custom":
+            cc = c.get("customContainer") or {}
+            return str(cc.get("name") or "").strip()
+        return ""
+
+    if stype == "DockerBuildAndTag":
+        has_push = any(
+            s.get("enabled") is not False
+            and s.get("type") == "DockerPush"
+            and not _is_step_skipped_by_branch_policy(s, branch_cfg, pipeline_cfg)
+            for s in all_active_steps
+        )
+        return "" if has_push else "kaniko"
+    if stype in ("ContainerImageBuild", "DockerPush"):
+        return "kaniko"
+
+    if stype in ("TrivyFSScan", "TrivyImageScan"):
+        return "trivy"
+
+    if stype == "IaCSecurityScanning":
+        scanner = str(c.get("iacScanner") or "tfsec").lower()
+        if scanner == "checkov":
+            return "checkov"
+        if scanner == "cfn_nag":
+            return "cfn-lint"
+        return "trivy"
+
+    if stype == "SonarQubeScan":
+        runner = str(c.get("scannerConfig") or "sonar-scanner").lower()
+        if runner == "maven":
+            return "maven"
+        if runner == "gradle":
+            return "gradle"
+        return "sonar-scanner"
+
+    if stype in ("MavenBuild", "MavenDeployNexus"):
+        return "maven"
+    if stype in ("GradleBuild", "GradlePublishNexus"):
+        return "gradle"
+
+    if stype.startswith("Python") or stype in (
+        "ModelDownload",
+        "ModelPackaging",
+        "MLModelPackaging",
+        "ModelValidation",
+        "DatasetPreparation",
+        "ModelTraining",
+        "ModelEvaluation",
+        "ModelRegistry",
+    ):
+        return "python"
+
+    if stype.startswith("Npm") or stype.startswith("Node") or stype == "YarnInstall":
+        return "node"
+
+    if stype == "SecretDetection":
+        return "gitleaks"
+    if stype == "SASTScan":
+        engine = str(c.get("sastEngine") or "Semgrep").lower()
+        if engine == "gitleaks":
+            return "gitleaks"
+        if engine == "snyk":
+            return "snyk"
+        return "semgrep"
+
+    if stype.startswith("Terraform"):
+        return "terraform"
+
+    if stype == "CloudFormationLint":
+        return "cfn-lint"
+    if stype.startswith("CloudFormation"):
+        return "aws-cli"
+
+    if stype.startswith("Ansible"):
+        return "ansible"
+
+    if stype == "ConfigurationValidation":
+        return "kubeconform"
+
+    if stype in (
+        "KubernetesDeploy",
+        "KubernetesApply",
+        "KubernetesRollback",
+        "ClusterConfiguration",
+        "NamespaceManagement",
+        "KubernetesResourceDeployment",
+        "ModelDeployment",
+    ):
+        return "kubectl"
+
+    if stype in ("HelmDeploy", "ModelServingDeployment"):
+        return "helm"
+    if stype == "ArgoCDSync":
+        return "argocd"
+
+    if stype == "ShellScript" and str(c.get("image") or "").strip():
+        raw_img = str(c.get("image") or "").strip()
+        sanitized = re.sub(r"[^a-z0-9-]+", "-", raw_img.split("/")[0].split(":")[0].lower()).strip("-")
+        return f"shell-{sanitized}"[:48] if sanitized and sanitized != "jnlp" else "shell-custom"
+
+    return "jnlp"
+
+
 def _resolve_step_container_name(step: Dict[str, Any]) -> str:
     if step.get("type") not in ("ExecuteCommand", "RunCommand"):
         return ""
@@ -1236,16 +1530,16 @@ def _collect_custom_containers(stages: List[Dict[str, Any]]) -> List[Dict[str, s
     return list(by_name.values())
 
 
-def _collect_image_pull_secrets(custom_containers: List[Dict[str, str]]) -> List[str]:
+def _collect_image_pull_secrets(containers: List[Dict[str, Any]]) -> List[str]:
     seen: List[str] = []
-    for cc in custom_containers:
+    for cc in containers:
         norm = _normalize_jenkins_credential_id(cc.get("registryCredentials"))
         if norm and norm not in seen:
             seen.append(norm)
     return seen
 
 
-def _render_custom_container_yaml_lines(cc: Dict[str, str]) -> List[str]:
+def _render_custom_container_yaml_lines(cc: Dict[str, Any]) -> List[str]:
     lines: List[str] = [
         f"    - name: {cc['name']}",
         f"      image: {cc['image']}",
@@ -1254,6 +1548,7 @@ def _render_custom_container_yaml_lines(cc: Dict[str, str]) -> List[str]:
         lines.append(f"      imagePullPolicy: {cc['imagePullPolicy']}")
     lines.extend(
         [
+            f"      workingDir: {cc.get('workingDir') or SHARED_WORKSPACE_WORKING_DIR}",
             "      command:",
             "        - /bin/sh",
             "        - -c",
@@ -1261,8 +1556,8 @@ def _render_custom_container_yaml_lines(cc: Dict[str, str]) -> List[str]:
             "      tty: true",
         ]
     )
-    cpu = cc.get("cpuLimit", "").strip()
-    mem = cc.get("memoryLimit", "").strip()
+    cpu = str(cc.get("cpuLimit") or "").strip()
+    mem = str(cc.get("memoryLimit") or "").strip()
     if cpu or mem:
         lines.extend(["      resources:", "        limits:"])
         if cpu:
@@ -1270,6 +1565,346 @@ def _render_custom_container_yaml_lines(cc: Dict[str, str]) -> List[str]:
         if mem:
             lines.append(f'          memory: "{mem}"')
     return lines
+
+
+def resolve_dynamic_kubernetes_pod_spec(
+    pipeline_cfg: Dict[str, Any],
+    branch: str,
+    stages_override: List[Dict[str, Any]] | None = None,
+) -> Dict[str, Any]:
+    mb = pipeline_cfg.get("multibranchConfig") or {}
+    branch_cfg = (mb.get("branchConfigs") or {}).get(branch) or {}
+    stages = stages_override if stages_override is not None else (branch_cfg.get("stages") or pipeline_cfg.get("stages") or [])
+    active_steps = [
+        st_step
+        for st in stages
+        for st_step in (st.get("steps") or [])
+        if st_step.get("enabled") is not False
+    ]
+
+    mode = resolve_agent_provisioning_mode(pipeline_cfg, branch_cfg)
+    has_python_step = any(str(s.get("type") or "").startswith("Python") for s in active_steps)
+    has_node_step = any(
+        str(s.get("type") or "").startswith(("Npm", "Node")) or s.get("type") == "YarnInstall"
+        for s in active_steps
+    )
+    has_java_step = any(
+        s.get("type") in ("MavenBuild", "GradleBuild", "MavenDeployNexus", "GradlePublishNexus")
+        for s in active_steps
+    )
+    has_terraform_step = (
+        pipeline_cfg.get("applicationType") == "Infrastructure"
+        and (branch_cfg.get("infraProvider") or pipeline_cfg.get("infraProvider") or mb.get("infraProvider") or "Terraform") == "Terraform"
+    ) or any(str(s.get("type") or "").startswith("Terraform") for s in active_steps)
+
+    lang_lower = str(branch_cfg.get("language") or "").strip().lower()
+    tool_lower = str(branch_cfg.get("buildTool") or "").strip().lower()
+    uses_python = not has_terraform_step and (
+        has_python_step or (not has_java_step and not has_node_step and (lang_lower == "python" or tool_lower in ("pip", "poetry")))
+    )
+
+    dep_py_step = next((s for s in active_steps if s.get("type") == "PythonDependencyInstall"), None)
+    explicit_py_step = next(
+        (s for s in active_steps if str(s.get("type") or "").startswith("Python") and (s.get("config") or {}).get("pythonVersion")),
+        None,
+    )
+    resolved_py_ver = (
+        str(
+            ((dep_py_step or {}).get("config") or {}).get("pythonVersion")
+            or ((explicit_py_step or {}).get("config") or {}).get("pythonVersion")
+            or (branch_cfg.get("runtimeVersion") if lang_lower == "python" else "")
+            or "3.12"
+        ).strip()
+        or "3.12"
+    )
+
+    explicit_java_step = next(
+        (
+            s
+            for s in active_steps
+            if s.get("type") in ("MavenBuild", "MavenDeployNexus", "GradleBuild", "GradlePublishNexus")
+            and (s.get("config") or {}).get("jdkVersion")
+        ),
+        None,
+    )
+    resolved_jdk_ver = (
+        str(
+            ((explicit_java_step or {}).get("config") or {}).get("jdkVersion")
+            or (branch_cfg.get("runtimeVersion") if lang_lower == "java" else "")
+            or "21"
+        ).strip()
+        or "21"
+    )
+
+    explicit_node_step = next(
+        (
+            s
+            for s in active_steps
+            if (str(s.get("type") or "").startswith(("Npm", "Node")) or s.get("type") == "YarnInstall")
+            and (s.get("config") or {}).get("nodeVersion")
+        ),
+        None,
+    )
+    resolved_node_ver = (
+        str(
+            ((explicit_node_step or {}).get("config") or {}).get("nodeVersion")
+            or (branch_cfg.get("runtimeVersion") if "node" in lang_lower else "")
+            or "22"
+        ).strip()
+        or "22"
+    )
+
+    explicit_tf_step = next(
+        (s for s in active_steps if str(s.get("type") or "").startswith("Terraform") and (s.get("config") or {}).get("terraformVersion")),
+        None,
+    )
+    resolved_tf_ver = str(((explicit_tf_step or {}).get("config") or {}).get("terraformVersion") or "1.9").strip() or "1.9"
+
+    validation_errors: List[str] = []
+    validation_warnings: List[str] = []
+    container_map: Dict[str, Dict[str, Any]] = {
+        "jnlp": {
+            "name": "jnlp",
+            "image": DEFAULT_JNLP_IMAGE,
+            "source": "jnlp",
+            "workingDir": SHARED_WORKSPACE_WORKING_DIR,
+            "command": [],
+            "tty": False,
+            "requiredBySteps": [],
+        }
+    }
+    existing_refs: List[Dict[str, str]] = []
+
+    for step in active_steps:
+        stype = str(step.get("type") or "")
+        step_name = str(step.get("name") or step.get("id") or stype)
+        c = step.get("config") or {}
+
+        if stype in ("ExecuteCommand", "RunCommand"):
+            c_mode = str(c.get("containerMode") or "default").strip()
+            if c_mode == "default":
+                container_map["jnlp"]["requiredBySteps"].append(step_name)
+                continue
+            if c_mode == "existing":
+                target = str(c.get("existingContainerName") or "").strip()
+                if not target:
+                    validation_errors.append(
+                        f'Step "{step_name}" uses "Existing Agent Container" mode but no container name was specified.'
+                    )
+                else:
+                    existing_refs.append({"stepName": step_name, "containerName": target})
+                continue
+            if c_mode == "custom":
+                cc = c.get("customContainer") or {}
+                name = str(cc.get("name") or "").strip()
+                image = str(cc.get("image") or "").strip()
+                for err in (
+                    validate_k8s_container_name(name),
+                    validate_container_image(image),
+                    validate_k8s_cpu_quantity(cc.get("cpuLimit") or ""),
+                    validate_k8s_memory_quantity(cc.get("memoryLimit") or ""),
+                ):
+                    if err:
+                        validation_errors.append(f'Step "{step_name}": {err}')
+                if not name or not image:
+                    continue
+                if name not in container_map:
+                    container_map[name] = {
+                        "name": name,
+                        "image": image,
+                        "source": "custom",
+                        "workingDir": SHARED_WORKSPACE_WORKING_DIR,
+                        "command": list(_SLEEP_POSIX_CMD),
+                        "tty": True,
+                        "registryCredentials": str(cc.get("registryCredentials") or "").strip(),
+                        "imagePullPolicy": str(cc.get("imagePullPolicy") or "").strip(),
+                        "cpuLimit": str(cc.get("cpuLimit") or "").strip(),
+                        "memoryLimit": str(cc.get("memoryLimit") or "").strip(),
+                        "explicitImage": True,
+                        "requiredBySteps": [step_name],
+                    }
+                else:
+                    existing = container_map[name]
+                    if existing["image"] != image:
+                        validation_errors.append(
+                            f'Conflicting images for container "{name}": "{existing["image"]}" vs "{image}" (step "{step_name}").'
+                        )
+                    else:
+                        existing["requiredBySteps"].append(step_name)
+                        for k in ("registryCredentials", "imagePullPolicy", "cpuLimit", "memoryLimit"):
+                            if not existing.get(k) and cc.get(k):
+                                existing[k] = str(cc.get(k) or "").strip()
+                continue
+
+        target = _resolve_executable_step_container_target(step, branch_cfg, pipeline_cfg, active_steps)
+        if not target:
+            continue
+        if target == "jnlp":
+            container_map["jnlp"]["requiredBySteps"].append(step_name)
+            continue
+
+        if stype == "ShellScript" and str(c.get("image") or "").strip():
+            custom_img = str(c.get("image") or "").strip()
+            img_err = validate_container_image(custom_img)
+            if img_err:
+                validation_errors.append(f'Step "{step_name}": {img_err}')
+            derived = {
+                "name": target,
+                "image": custom_img,
+                "command": list(_SLEEP_POSIX_CMD),
+                "tty": True,
+            }
+        else:
+            derived = _build_known_tool_container(
+                target,
+                jdk_version=str(c.get("jdkVersion") or resolved_jdk_ver),
+                python_version=str(c.get("pythonVersion") or resolved_py_ver),
+                node_version=str(c.get("nodeVersion") or resolved_node_ver),
+                terraform_version=str(c.get("terraformVersion") or resolved_tf_ver),
+            )
+        if not derived:
+            continue
+
+        step_explicit = bool(
+            c.get("jdkVersion") or c.get("pythonVersion") or c.get("nodeVersion") or c.get("terraformVersion") or c.get("image")
+        )
+        if target not in container_map:
+            container_map[target] = {
+                "name": derived["name"],
+                "image": derived["image"],
+                "source": "step",
+                "workingDir": SHARED_WORKSPACE_WORKING_DIR,
+                "command": list(derived["command"]),
+                "tty": bool(derived.get("tty", True)),
+                "explicitImage": step_explicit,
+                "requiredBySteps": [step_name],
+            }
+        else:
+            existing = container_map[target]
+            existing["requiredBySteps"].append(step_name)
+            if existing["image"] != derived["image"] and existing.get("source") != "custom":
+                if not existing.get("explicitImage") and step_explicit:
+                    existing["image"] = derived["image"]
+                    existing["explicitImage"] = True
+                elif existing.get("explicitImage") and step_explicit:
+                    validation_warnings.append(
+                        f'Multiple versions requested for container "{target}" ({existing["image"]} vs {derived["image"]}); retaining "{existing["image"]}".'
+                    )
+
+    for ref in existing_refs:
+        cname = ref["containerName"]
+        if cname in container_map:
+            container_map[cname]["requiredBySteps"].append(ref["stepName"])
+            continue
+        known_tpl = _build_known_tool_container(
+            cname,
+            jdk_version=resolved_jdk_ver,
+            python_version=resolved_py_ver,
+            node_version=resolved_node_ver,
+            terraform_version=resolved_tf_ver,
+        )
+        if known_tpl:
+            container_map[cname] = {
+                "name": known_tpl["name"],
+                "image": known_tpl["image"],
+                "source": "step",
+                "workingDir": SHARED_WORKSPACE_WORKING_DIR,
+                "command": list(known_tpl["command"]),
+                "tty": bool(known_tpl.get("tty", True)),
+                "requiredBySteps": [ref["stepName"]],
+            }
+        elif mode == "dynamic":
+            validation_errors.append(
+                f'Step "{ref["stepName"]}" references container "{cname}", which is no longer provided by any step or custom container.'
+            )
+
+    containers = list(container_map.values())
+    return {
+        "mode": mode,
+        "defaultContainer": "jnlp",
+        "hasTerraformStep": has_terraform_step,
+        "usesPythonRuntime": uses_python,
+        "resolvedPythonVersion": resolved_py_ver if uses_python else "",
+        "containers": containers,
+        "imagePullSecrets": _collect_image_pull_secrets(containers),
+        "validationErrors": validation_errors,
+        "validationWarnings": validation_warnings,
+    }
+
+
+def validate_pipeline_containers(
+    pipeline_cfg: Dict[str, Any],
+    branch_cfg: Dict[str, Any] | None = None,
+    pipeline_type: str = "SingleBranch",
+    target_branch: str | None = None,
+) -> None:
+    cfg = dict(pipeline_cfg or {})
+    if isinstance(branch_cfg, dict) and branch_cfg and not cfg.get("multibranchConfig"):
+        if pipeline_type == "Multibranch" or "branchConfigs" in branch_cfg:
+            cfg["multibranchConfig"] = branch_cfg
+    mb = cfg.get("multibranchConfig") or {}
+    if pipeline_type == "Multibranch" and mb:
+        branches = [target_branch] if target_branch else (mb.get("selectedBranches") or ["main"])
+    else:
+        br = (branch_cfg or {}).get("branch") or cfg.get("singleBranch") or "main"
+        branches = [br]
+
+    for br in branches:
+        spec = resolve_dynamic_kubernetes_pod_spec(cfg, br)
+        if spec["validationErrors"]:
+            prefix = f'Branch "{br}": ' if pipeline_type == "Multibranch" else ""
+            raise ValueError(f"{prefix}{spec['validationErrors'][0]}")
+
+
+def _render_dynamic_kubernetes_agent_lines(spec: Dict[str, Any]) -> List[str]:
+    container_yaml: List[str] = []
+    for c in spec["containers"]:
+        container_yaml.extend(
+            [
+                f"    - name: {c['name']}",
+                f"      image: {c['image']}",
+            ]
+        )
+        if c.get("imagePullPolicy"):
+            container_yaml.append(f"      imagePullPolicy: {c['imagePullPolicy']}")
+        container_yaml.append(f"      workingDir: {c.get('workingDir') or SHARED_WORKSPACE_WORKING_DIR}")
+        cmd_list = c.get("command") or []
+        if cmd_list:
+            container_yaml.append("      command:")
+            for idx, arg in enumerate(cmd_list):
+                needs_quotes = idx == len(cmd_list) - 1 or bool(re.search(r"[\s\"'$&|;*]", arg)) or arg.isdigit()
+                if needs_quotes:
+                    escaped = arg.replace("\\", "\\\\").replace('"', '\\"')
+                    container_yaml.append(f'        - "{escaped}"')
+                else:
+                    container_yaml.append(f"        - {arg}")
+        if c.get("tty"):
+            container_yaml.append("      tty: true")
+        cpu = str(c.get("cpuLimit") or "").strip()
+        mem = str(c.get("memoryLimit") or "").strip()
+        if cpu or mem:
+            container_yaml.extend(["      resources:", "        limits:"])
+            if cpu:
+                container_yaml.append(f'          cpu: "{cpu}"')
+            if mem:
+                container_yaml.append(f'          memory: "{mem}"')
+
+    pull_secrets = spec.get("imagePullSecrets") or []
+    return [
+        "  agent {",
+        "    kubernetes {",
+        f"      defaultContainer '{spec.get('defaultContainer') or 'jnlp'}'",
+        "      yaml '''",
+        "apiVersion: v1",
+        "kind: Pod",
+        "spec:",
+        *(["  imagePullSecrets:", *[f"    - name: {sec}" for sec in pull_secrets]] if pull_secrets else []),
+        "  containers:",
+        *container_yaml,
+        "'''",
+        "    }",
+        "  }",
+    ]
 
 
 def generate_jenkinsfile_for_branch(
@@ -1331,19 +1966,17 @@ def generate_jenkinsfile_for_branch(
         ).strip()
         resolved_python_version = validate_python_version_format(resolved_python_version)
 
+    dynamic_pod_spec = resolve_dynamic_kubernetes_pod_spec(pipeline_cfg, branch, stages)
+    if dynamic_pod_spec["validationErrors"]:
+        raise ValueError(dynamic_pod_spec["validationErrors"][0])
+    agent_mode = dynamic_pod_spec["mode"]
+
     uses_docker = any(
         st_s.get("enabled") is not False and st_s.get("type") in ("DockerBuildAndTag", "ContainerImageBuild", "DockerPush")
         for st in stages
         for st_s in (st.get("steps") or [])
     )
-    uses_terraform = (
-        pipeline_cfg.get("applicationType") == "Infrastructure"
-        and (branch_cfg.get("infraProvider") or pipeline_cfg.get("infraProvider") or mb.get("infraProvider") or "Terraform") == "Terraform"
-    ) or any(
-        st_s.get("enabled") is not False and st_s.get("type") in ("TerraformInit", "TerraformFormat", "TerraformValidate", "TerraformPlan", "TerraformApply", "TerraformDestroy")
-        for st in stages
-        for st_s in (st.get("steps") or [])
-    )
+    uses_terraform = dynamic_pod_spec["hasTerraformStep"]
     uses_tf_trivy = any(
         st_s.get("enabled") is not False and (
             st_s.get("type") in ("TrivyFSScan", "TrivyImageScan")
@@ -1365,15 +1998,23 @@ def generate_jenkinsfile_for_branch(
         if custom_pull_secrets
         else []
     )
+    predefined_custom_label = str(
+        ((branch_cfg.get("agentConfig") or {}).get("predefinedLabel") if isinstance(branch_cfg.get("agentConfig"), dict) else "")
+        or ((pipeline_cfg.get("agentConfig") or {}).get("predefinedLabel") if isinstance(pipeline_cfg.get("agentConfig"), dict) else "")
+        or ""
+    ).strip()
 
     if approval_steps and not has_non_approval_steps:
         agent_lines = ["  agent none"]
+    elif agent_mode == "dynamic":
+        agent_lines = _render_dynamic_kubernetes_agent_lines(dynamic_pod_spec)
     elif uses_terraform:
         tf_containers: List[str] = []
         if "terraform" not in custom_container_names:
             tf_containers.extend([
                 "    - name: terraform",
                 "      image: hashicorp/terraform:1.9",
+                f"      workingDir: {SHARED_WORKSPACE_WORKING_DIR}",
                 "      command:",
                 "        - /bin/sh",
                 "        - -c",
@@ -1384,6 +2025,7 @@ def generate_jenkinsfile_for_branch(
             tf_containers.extend([
                 "    - name: trivy",
                 "      image: aquasec/trivy:latest",
+                f"      workingDir: {SHARED_WORKSPACE_WORKING_DIR}",
                 "      command:",
                 "        - sleep",
                 '        - "8640000"',
@@ -1393,6 +2035,7 @@ def generate_jenkinsfile_for_branch(
             tf_containers.extend([
                 "    - name: checkov",
                 "      image: bridgecrew/checkov:latest",
+                f"      workingDir: {SHARED_WORKSPACE_WORKING_DIR}",
                 "      command:",
                 "        - sleep",
                 '        - "8640000"',
@@ -1414,8 +2057,8 @@ def generate_jenkinsfile_for_branch(
             "    }",
             "  }",
         ]
-    elif resolved_python_version:
-        py_agent_label = get_python_agent_label(resolved_python_version)
+    elif resolved_python_version or predefined_custom_label:
+        py_agent_label = predefined_custom_label or get_python_agent_label(resolved_python_version)
         if custom_containers:
             cc_yaml = [line for cc in custom_containers for line in _render_custom_container_yaml_lines(cc)]
             agent_lines = [
@@ -1446,6 +2089,7 @@ def generate_jenkinsfile_for_branch(
             docker_containers.extend([
                 "    - name: kaniko",
                 "      image: gcr.io/kaniko-project/executor:debug",
+                f"      workingDir: {SHARED_WORKSPACE_WORKING_DIR}",
                 "      command:",
                 "        - /busybox/sh",
                 "        - -c",
@@ -1500,12 +2144,16 @@ def generate_jenkinsfile_for_branch(
         None,
     )
     uses_sonar = sonar_step is not None
-    tools_block = [
-        "",
-        "  tools {",
-        "    maven 'maven3'",
-        "  }",
-    ] if uses_maven else []
+    tools_block = (
+        [
+            "",
+            "  tools {",
+            "    maven 'maven3'",
+            "  }",
+        ]
+        if (agent_mode == "predefined" and uses_maven)
+        else []
+    )
 
     env_lines: List[str] = [
         f'    PIPELINE_NAME = "{_escape_double(pipeline_cfg.get("name", "pipeline"))}"',
@@ -1639,9 +2287,24 @@ def generate_jenkinsfile_for_branch(
                         pipeline_cfg,
                         nexus_base_url=nexus_base_url,
                         sonar_step_index=sonar_idx,
+                        agent_mode=agent_mode,
                     )
                     if step.get("type") == "SonarQubeScan" and step.get("enabled") is not False:
                         sonar_idx += 1
+                    is_comment_only = all(str(sl).strip().startswith("//") for sl in step_lines)
+                    if agent_mode == "dynamic" and step.get("enabled") is not False and not is_comment_only:
+                        dyn_target = _resolve_executable_step_container_target(
+                            step,
+                            branch_cfg,
+                            pipeline_cfg,
+                            active_steps,
+                        )
+                        if dyn_target and not any(f"container('{dyn_target}')" in sl for sl in step_lines):
+                            step_lines = [
+                                f"container('{_escape_single(dyn_target)}') {{",
+                                *[f"  {sl}" for sl in step_lines],
+                                "}",
+                            ]
                     step_env = [v for v in (step.get("envVariables") or []) if str(v.get("key") or "").strip()]
                     if step_env:
                         plain = [v for v in step_env if not v.get("isSecret")]

@@ -30,8 +30,13 @@ import {
   collectCustomContainers,
   collectImagePullSecrets,
   renderCustomContainerYamlLines,
+  renderDynamicKubernetesAgentLines,
+  resolveAgentProvisioningMode,
+  resolveDynamicKubernetesPodSpec,
+  resolveExecutableStepContainerTarget,
   resolveStepContainerName,
 } from '../utils/agentContainers';
+import { AgentProvisioningMode } from '../types/cicd';
 import {
   deriveDockerfilePath,
   deriveJenkinsfilePath,
@@ -984,7 +989,8 @@ function renderStepGroovyLines(
   dockerDefaults?: DockerEnvDefaults | null,
   registerCommandEnv?: (stepType: string, commandValue: string) => string,
   registerStageEnv?: (key: string, value: string) => void,
-  sonarStepIndex: number = 0
+  sonarStepIndex: number = 0,
+  agentMode: AgentProvisioningMode = 'dynamic'
 ): string[] {
   if (!step.enabled) {
     return [`// Step "${step.name}" is disabled`];
@@ -1084,7 +1090,7 @@ function renderStepGroovyLines(
     const runner = c.scannerConfig || 'sonar-scanner';
     const execLine = formatInlineSh(inlineCmd);
     const innerLines =
-      runner === 'sonar-scanner'
+      runner === 'sonar-scanner' && agentMode === 'predefined'
         ? [
             `withSonarQubeEnv('sonar-server') {`,
             `  withEnv(["PATH+SONAR=\${tool 'SonarScanner'}/bin"]) {`,
@@ -1592,7 +1598,9 @@ function renderStageGroovy(
   sourceNote?: string,
   dockerDefaults?: DockerEnvDefaults | null,
   sonarCounter?: { index: number },
-  pipelineUsesAgentNone?: boolean
+  pipelineUsesAgentNone?: boolean,
+  allActiveSteps: PipelineStep[] = [],
+  agentMode: AgentProvisioningMode = 'dynamic'
 ): string {
   const lines: string[] = [];
   if (sourceNote) {
@@ -1651,30 +1659,12 @@ function renderStageGroovy(
         dockerDefaults,
         registerCommandEnv,
         registerStageEnv,
-        currentSonarIdx
+        currentSonarIdx,
+        agentMode
       );
-      if ((step.type === 'TrivyFSScan' || step.type === 'TrivyImageScan') && !stepLines.some((l) => l.includes("container('trivy')")) && !stepLines.every((l) => l.trim().startsWith('//'))) {
-        stepLines = ["container('trivy') {", ...stepLines.map((l) => `  ${l}`), "}"];
-      }
-      if (
-        (step.type === 'TerraformInit' ||
-          step.type === 'TerraformFormat' ||
-          step.type === 'TerraformValidate' ||
-          step.type === 'TerraformPlan' ||
-          step.type === 'TerraformApply' ||
-          step.type === 'TerraformDestroy') &&
-        !stepLines.some((l) => l.includes("container('terraform')")) &&
-        !stepLines.every((l) => l.trim().startsWith('//'))
-      ) {
-        stepLines = ["container('terraform') {", ...stepLines.map((l) => `  ${l}`), "}"];
-      }
       if (step.type === 'IaCSecurityScanning' && !stepLines.every((l) => l.trim().startsWith('//'))) {
         const scanner = (step.config?.iacScanner || 'tfsec').toLowerCase();
-        if (scanner === 'checkov') {
-          if (!stepLines.some((l) => l.includes("container('checkov')"))) {
-            stepLines = ["container('checkov') {", ...stepLines.map((l) => `  ${l}`), "}"];
-          }
-        } else if (scanner === 'trivy-config' || scanner === 'tfsec') {
+        if (scanner === 'trivy-config' || scanner === 'tfsec') {
           stepLines = stepLines.map((l) => {
             if (scanner === 'trivy-config') {
               return l.replace(/\btrivy-config\b/g, 'trivy config');
@@ -1684,34 +1674,77 @@ function renderStageGroovy(
               'if command -v tfsec >/dev/null 2>&1; then tfsec $1; else trivy config $1; fi'
             );
           });
-          if (!stepLines.some((l) => l.includes("container('trivy')"))) {
-            stepLines = ["container('trivy') {", ...stepLines.map((l) => `  ${l}`), "}"];
-          }
         }
       }
-      if (step.type.startsWith('Python') && !stepLines.some((l) => l.includes("container('python')"))) {
-        stepLines = [`container('python') {`, ...stepLines.map((sl) => `  ${sl}`), `}`];
-      } else if (
-        (step.type.startsWith('Npm') || step.type.startsWith('Node') || step.type === 'YarnInstall') &&
-        !stepLines.some((l) => l.includes("container('node')"))
-      ) {
-        stepLines = [`container('node') {`, ...stepLines.map((sl) => `  ${sl}`), `}`];
-      }
-      if (
-        (step.type === 'ExecuteCommand' || step.type === 'RunCommand') &&
-        step.enabled !== false &&
-        !stepLines.every((l) => l.trim().startsWith('//'))
-      ) {
-        const targetContainer = resolveStepContainerName(step);
+
+      const isCommentOnly = stepLines.every((l) => l.trim().startsWith('//'));
+      if (agentMode === 'dynamic' && !isCommentOnly) {
+        const dynamicContainer = resolveExecutableStepContainerTarget(
+          step,
+          branchCfg,
+          pipeline,
+          allActiveSteps
+        );
         if (
-          targetContainer &&
-          !stepLines.some((l) => l.includes(`container('${targetContainer}')`))
+          dynamicContainer &&
+          !stepLines.some((l) => l.includes(`container('${dynamicContainer}')`))
         ) {
           stepLines = [
-            `container('${escapeGroovySingle(targetContainer)}') {`,
+            `container('${escapeGroovySingle(dynamicContainer)}') {`,
             ...stepLines.map((sl) => `  ${sl}`),
             `}`,
           ];
+        }
+      } else if (!isCommentOnly) {
+        if ((step.type === 'TrivyFSScan' || step.type === 'TrivyImageScan') && !stepLines.some((l) => l.includes("container('trivy')"))) {
+          stepLines = ["container('trivy') {", ...stepLines.map((l) => `  ${l}`), "}"];
+        }
+        if (
+          (step.type === 'TerraformInit' ||
+            step.type === 'TerraformFormat' ||
+            step.type === 'TerraformValidate' ||
+            step.type === 'TerraformPlan' ||
+            step.type === 'TerraformApply' ||
+            step.type === 'TerraformDestroy') &&
+          !stepLines.some((l) => l.includes("container('terraform')"))
+        ) {
+          stepLines = ["container('terraform') {", ...stepLines.map((l) => `  ${l}`), "}"];
+        }
+        if (step.type === 'IaCSecurityScanning') {
+          const scanner = (step.config?.iacScanner || 'tfsec').toLowerCase();
+          if (scanner === 'checkov') {
+            if (!stepLines.some((l) => l.includes("container('checkov')"))) {
+              stepLines = ["container('checkov') {", ...stepLines.map((l) => `  ${l}`), "}"];
+            }
+          } else if (scanner === 'trivy-config' || scanner === 'tfsec') {
+            if (!stepLines.some((l) => l.includes("container('trivy')"))) {
+              stepLines = ["container('trivy') {", ...stepLines.map((l) => `  ${l}`), "}"];
+            }
+          }
+        }
+        if (step.type.startsWith('Python') && !stepLines.some((l) => l.includes("container('python')"))) {
+          stepLines = [`container('python') {`, ...stepLines.map((sl) => `  ${sl}`), `}`];
+        } else if (
+          (step.type.startsWith('Npm') || step.type.startsWith('Node') || step.type === 'YarnInstall') &&
+          !stepLines.some((l) => l.includes("container('node')"))
+        ) {
+          stepLines = [`container('node') {`, ...stepLines.map((sl) => `  ${sl}`), `}`];
+        }
+        if (
+          (step.type === 'ExecuteCommand' || step.type === 'RunCommand') &&
+          step.enabled !== false
+        ) {
+          const targetContainer = resolveStepContainerName(step);
+          if (
+            targetContainer &&
+            !stepLines.some((l) => l.includes(`container('${targetContainer}')`))
+          ) {
+            stepLines = [
+              `container('${escapeGroovySingle(targetContainer)}') {`,
+              ...stepLines.map((sl) => `  ${sl}`),
+              `}`,
+            ];
+          }
         }
       }
       const validVars = (step.envVariables || []).filter((v) => v.key.trim());
@@ -2078,16 +2111,22 @@ export function generateExecutableJenkinsfile(
     (depPythonStep?.config?.dependencyManager === 'Poetry' || Boolean(poetryStep)) &&
     Boolean(poetryVersion);
 
-  const pipelineUsesAgentNone = !hasTerraformStep && approvalSteps.length > 0 && !hasNonApprovalSteps;
+  const agentProvisioningMode = resolveAgentProvisioningMode(pipeline, branchCfg);
+  const dynamicPodSpec = resolveDynamicKubernetesPodSpec(pipeline, branch, activeStagesList);
+  const effectiveAgentLabel = dynamicPodSpec.predefinedLabel || agentLabel;
+  const pipelineUsesAgentNone =
+    (agentProvisioningMode === 'dynamic' || !hasTerraformStep) &&
+    approvalSteps.length > 0 &&
+    !hasNonApprovalSteps;
 
   const customPodAgentLines: string[] =
     customContainers.length > 0 && !hasTerraformStep && !pipelineUsesAgentNone
       ? [
           `  agent {`,
           `    kubernetes {`,
-          ...(agentLabel
+          ...(effectiveAgentLabel
             ? [
-                `      inheritFrom '${agentLabel}'`,
+                `      inheritFrom '${effectiveAgentLabel}'`,
                 `      yamlMergeStrategy merge()`,
               ]
             : []),
@@ -2109,6 +2148,20 @@ export function generateExecutableJenkinsfile(
         ]
       : [];
 
+  const resolvedAgentBlockLines: string[] = pipelineUsesAgentNone
+    ? [`  agent none`]
+    : agentProvisioningMode === 'dynamic'
+    ? renderDynamicKubernetesAgentLines(dynamicPodSpec)
+    : hasTerraformStep
+    ? terraformPodLines
+    : customContainers.length > 0
+    ? customPodAgentLines
+    : effectiveAgentLabel
+    ? [`  agent {`, `    label '${effectiveAgentLabel}'`, `  }`]
+    : [`  agent any`];
+
+  const includeHostMavenTool = agentProvisioningMode === 'predefined' && usesMaven;
+
   const header = [
     `// ============================================================================`,
     `// Auto-Generated Jenkinsfile by Self-Service CI/CD PaaS (Config v${version})`,
@@ -2117,16 +2170,8 @@ export function generateExecutableJenkinsfile(
     `// ============================================================================`,
     ``,
     `pipeline {`,
-    ...(hasTerraformStep
-      ? terraformPodLines
-      : pipelineUsesAgentNone
-      ? [`  agent none`]
-      : customContainers.length > 0
-      ? customPodAgentLines
-      : agentLabel
-      ? [`  agent {`, `    label '${agentLabel}'`, `  }`]
-      : [`  agent any`]),
-    ...(usesMaven ? [``, `  tools {`, `    maven 'maven3'`, `  }`] : []),
+    ...resolvedAgentBlockLines,
+    ...(includeHostMavenTool ? [``, `  tools {`, `    maven 'maven3'`, `  }`] : []),
     ``,
     `  options {`,
     `    timestamps()`,
@@ -2172,7 +2217,9 @@ export function generateExecutableJenkinsfile(
       note,
       dockerDefaults,
       sonarCounter,
-      pipelineUsesAgentNone
+      pipelineUsesAgentNone,
+      activeSteps,
+      agentProvisioningMode
     );
   });
 

@@ -47,6 +47,7 @@ def test_python_pip_pipeline_jenkinsfile_clean_and_no_poetry():
         "identifier": "fastapi_hello",
         "pipelineType": "SingleBranch",
         "singleBranch": "main",
+        "agentMode": "predefined",
         "stages": [
             {
                 "id": "st_build",
@@ -102,6 +103,7 @@ def test_python_poetry_pipeline_jenkinsfile_env_and_commands():
         "identifier": "ml_inference_api",
         "pipelineType": "SingleBranch",
         "singleBranch": "main",
+        "agentMode": "predefined",
         "stages": [
             {
                 "id": "st_build",
@@ -255,6 +257,7 @@ def test_sonarqube_python_flags_and_harbor_kaniko_tls_modes():
             "identifier": "fastapi_service",
             "pipelineType": "SingleBranch",
             "singleBranch": "main",
+            "agentMode": "predefined",
             "stages": [
                 {
                     "id": "st_build",
@@ -366,6 +369,7 @@ def test_multibranch_distinct_python_versions_per_branch():
         "name": "Polyglot Python Service",
         "identifier": "poly_py",
         "pipelineType": "Multibranch",
+        "agentMode": "predefined",
         "multibranchConfig": {
             "selectedBranches": ["main", "feature/py313"],
             "branchConfigs": {
@@ -434,3 +438,201 @@ def test_multibranch_distinct_python_versions_per_branch():
     assert "pip install -r requirements.txt" in jf_feat
     assert "POETRY_VERSION" not in jf_feat
     assert get_python_agent_label("3.10.5") == "python-agent-3-10-5"
+
+
+def test_dynamic_kubernetes_agent_provisioning_and_recalculation():
+    cfg = {
+        "name": "Dynamic App",
+        "identifier": "dynamic_app",
+        "pipelineType": "SingleBranch",
+        "singleBranch": "main",
+        "stages": [
+            {
+                "id": "st_build",
+                "name": "Build & Scan",
+                "steps": [
+                    {
+                        "id": "s_py_deps",
+                        "type": "PythonDependencyInstall",
+                        "name": "Install Deps",
+                        "enabled": True,
+                        "config": {"pythonVersion": "3.11", "dependencyManager": "pip"},
+                    },
+                    {
+                        "id": "s_py_test",
+                        "type": "PythonUnitTests",
+                        "name": "Run Pytest",
+                        "enabled": True,
+                        "config": {"dependencyManager": "pip"},
+                    },
+                    {
+                        "id": "s_trivy",
+                        "type": "TrivyFSScan",
+                        "name": "Trivy Scan",
+                        "enabled": True,
+                        "config": {"target": "."},
+                    },
+                    {
+                        "id": "s_custom_cmd",
+                        "type": "ExecuteCommand",
+                        "name": "Run Trivy Summary",
+                        "enabled": True,
+                        "config": {
+                            "command": "trivy --version",
+                            "containerMode": "existing",
+                            "existingContainerName": "trivy",
+                        },
+                    },
+                ],
+            }
+        ],
+    }
+
+    jf_initial = generate_jenkinsfile_for_branch(cfg, "main")
+    assert "defaultContainer 'jnlp'" in jf_initial
+    assert "- name: jnlp" in jf_initial
+    assert "- name: python" in jf_initial
+    assert "image: python:3.11-slim" in jf_initial
+    assert "- name: trivy" in jf_initial
+    assert "workingDir: /home/jenkins/agent" in jf_initial
+    assert jf_initial.count("- name: python") == 1
+    assert "- name: maven" not in jf_initial
+    assert "- name: node" not in jf_initial
+    assert "container('python')" in jf_initial
+    assert "container('trivy')" in jf_initial
+
+    # Remove TrivyFSScan: trivy must still be kept because s_custom_cmd references it!
+    cfg_kept_dep = {
+        **cfg,
+        "stages": [
+            {
+                **cfg["stages"][0],
+                "steps": [s for s in cfg["stages"][0]["steps"] if s["id"] != "s_trivy"],
+            }
+        ],
+    }
+    jf_kept_dep = generate_jenkinsfile_for_branch(cfg_kept_dep, "main")
+    assert "- name: trivy" in jf_kept_dep
+
+    # Remove s_custom_cmd as well: now trivy has no dependents and must be removed, keeping jnlp + python!
+    cfg_no_trivy = {
+        **cfg,
+        "stages": [
+            {
+                **cfg["stages"][0],
+                "steps": [s for s in cfg_kept_dep["stages"][0]["steps"] if s["id"] != "s_custom_cmd"],
+            }
+        ],
+    }
+    jf_no_trivy = generate_jenkinsfile_for_branch(cfg_no_trivy, "main")
+    assert "- name: trivy" not in jf_no_trivy
+    assert "- name: python" in jf_no_trivy
+    assert "- name: jnlp" in jf_no_trivy
+
+
+def test_dynamic_multibranch_branch_specific_pods():
+    cfg = {
+        "name": "Polyglot Monorepo",
+        "identifier": "polyglot_mono",
+        "pipelineType": "Multibranch",
+        "multibranchConfig": {
+            "selectedBranches": ["main", "frontend"],
+            "branchConfigs": {
+                "main": {
+                    "branch": "main",
+                    "language": "Java",
+                    "buildTool": "Maven",
+                    "stages": [
+                        {
+                            "id": "st_j",
+                            "name": "Java Build",
+                            "steps": [
+                                {
+                                    "id": "mvn",
+                                    "type": "MavenBuild",
+                                    "name": "Maven Build",
+                                    "enabled": True,
+                                    "config": {"jdkVersion": "17"},
+                                }
+                            ],
+                        }
+                    ],
+                },
+                "frontend": {
+                    "branch": "frontend",
+                    "language": "Node.js",
+                    "buildTool": "npm",
+                    "stages": [
+                        {
+                            "id": "st_n",
+                            "name": "Node Build",
+                            "steps": [
+                                {
+                                    "id": "npm",
+                                    "type": "NpmInstall",
+                                    "name": "NPM Install",
+                                    "enabled": True,
+                                    "config": {"nodeVersion": "20"},
+                                }
+                            ],
+                        }
+                    ],
+                },
+            },
+        },
+    }
+
+    jf_main = generate_jenkinsfile_for_branch(cfg, "main")
+    jf_fe = generate_jenkinsfile_for_branch(cfg, "frontend")
+
+    assert "- name: maven" in jf_main
+    assert "maven:3.9-eclipse-temurin-17" in jf_main
+    assert "container('maven')" in jf_main
+    assert "- name: node" not in jf_main
+
+    assert "- name: node" in jf_fe
+    assert "node:20-bookworm-slim" in jf_fe
+    assert "container('node')" in jf_fe
+    assert "- name: maven" not in jf_fe
+
+
+def test_dynamic_container_validation_errors():
+    cfg_conflict = {
+        "name": "Invalid Conflict",
+        "identifier": "invalid_conflict",
+        "pipelineType": "SingleBranch",
+        "singleBranch": "main",
+        "stages": [
+            {
+                "id": "st_1",
+                "name": "Custom",
+                "steps": [
+                    {
+                        "id": "c1",
+                        "type": "ExecuteCommand",
+                        "name": "One",
+                        "enabled": True,
+                        "config": {
+                            "containerMode": "custom",
+                            "customContainer": {"name": "toolbox", "image": "alpine:3.19"},
+                        },
+                    },
+                    {
+                        "id": "c2",
+                        "type": "ExecuteCommand",
+                        "name": "Two",
+                        "enabled": True,
+                        "config": {
+                            "containerMode": "custom",
+                            "customContainer": {"name": "toolbox", "image": "ubuntu:22.04"},
+                        },
+                    },
+                ],
+            }
+        ],
+    }
+
+    with pytest.raises(ValueError) as exc:
+        generate_jenkinsfile_for_branch(cfg_conflict, "main")
+    assert "Conflicting images" in str(exc.value)
+

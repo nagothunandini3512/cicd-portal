@@ -135,6 +135,8 @@ export interface BranchBuildConfig {
   planOutFile?: string;
   securityOverride: BranchSecurityOverride;
   artifactPublishing: BranchArtifactPublishConfig;
+  agentMode?: AgentProvisioningMode;
+  agentConfig?: AgentConfiguration;
   stages: PipelineStage[];
   nodes?: BranchPipelineNode[];
 }
@@ -470,6 +472,13 @@ export interface ConditionalExecution {
   jexlExpression?: string;
 }
 
+export type AgentProvisioningMode = 'dynamic' | 'predefined';
+
+export interface AgentConfiguration {
+  mode: AgentProvisioningMode;
+  predefinedLabel?: string;
+}
+
 export type ContainerExecutionMode = 'default' | 'existing' | 'custom';
 
 export type ImagePullPolicy = '' | 'IfNotPresent' | 'Always' | 'Never';
@@ -786,6 +795,8 @@ export interface Pipeline {
   infraProvider?: InfraProvider;
   infraAwsDefaults?: InfraAwsDefaults;
   pipelineMode?: PipelineMode;
+  agentMode?: AgentProvisioningMode;
+  agentConfig?: AgentConfiguration;
   applicationDirectory?: string;
   singleBranch?: string;
   singleBranchRepo?: SingleBranchRepoConfig;
