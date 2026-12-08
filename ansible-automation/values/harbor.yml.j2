@@ -1,0 +1,26 @@
+expose:
+  type: nodePort
+  tls: {enabled: false}
+  nodePort:
+    name: harbor
+    ports:
+      http:
+        port: 80
+        nodePort: 30083
+externalURL: http://{{ ansible_host }}:30083
+existingSecretAdminPassword: ci-bootstrap
+existingSecretAdminPasswordKey: admin
+persistence:
+  enabled: true
+{% if storage_class %}
+  persistentVolumeClaim:
+{% for component in ['registry','jobservice','database','redis','trivy'] %}
+    {{ component }}:
+{% if component == 'jobservice' %}
+      jobLog:
+        storageClass: {{ storage_class }}
+{% else %}
+      storageClass: {{ storage_class }}
+{% endif %}
+{% endfor %}
+{% endif %}

@@ -1,0 +1,124 @@
+fullnameOverride: argocd
+global:
+  logging:
+    format: text
+    level: info
+
+crds:
+  install: true
+  keep: true
+
+configs:
+  cm:
+    create: true
+    admin.enabled: "true"
+    users.anonymous.enabled: "false"
+    accounts.cicd-automation: "apiKey"
+
+  params:
+    create: true
+    server.insecure: true
+
+  rbac:
+    create: true
+    policy.default: ""
+    policy.csv: |
+      p, role:devforge, applications, get, */*, allow
+      p, role:devforge, applications, create, */*, allow
+      p, role:devforge, applications, update, */*, allow
+      p, role:devforge, applications, delete, */*, allow
+      p, role:devforge, applications, sync, */*, allow
+      p, role:devforge, repositories, get, *, allow
+      p, role:devforge, repositories, create, *, allow
+      p, role:devforge, repositories, update, *, allow
+      p, role:devforge, clusters, get, *, allow
+      p, role:devforge, projects, get, *, allow
+      p, role:devforge, logs, get, */*, allow
+      g, devforge, role:devforge
+
+  secret:
+    createSecret: true
+
+controller:
+  replicas: {{ argocd_controller_replicas | default(1) }}
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+
+  metrics:
+    enabled: true
+
+server:
+  replicas: {{ argocd_server_replicas | default(1) }}
+
+  service:
+    type: {{ argocd_service_type | default('NodePort') }}
+    servicePortHttp: 80
+    servicePortHttps: 443
+
+  ingress:
+    enabled: false
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  metrics:
+    enabled: true
+
+repoServer:
+  replicas: {{ argocd_reposerver_replicas | default(1) }}
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+  metrics:
+    enabled: true
+
+redis:
+  enabled: true
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+redis-ha:
+  enabled: {{ argocd_redis_ha_enabled | default('false') }}
+
+dex:
+  enabled: false
+
+applicationSet:
+  replicas: {{ argocd_applicationset_replicas | default(1) }}
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  metrics:
+    enabled: true
+
+notifications:
+  enabled: {{ argocd_notifications_enabled | default('false') }}

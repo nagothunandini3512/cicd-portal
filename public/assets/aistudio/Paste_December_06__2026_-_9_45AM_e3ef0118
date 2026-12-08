@@ -1,0 +1,2571 @@
+# Enhance Existing Self-Service CI/CD Platform — Complete Enterprise GitOps Continuous Delivery Module
+
+## 1. Objective
+
+Enhance my existing self-service CI/CD platform into a production-ready, enterprise-grade GitOps Continuous Delivery platform powered by Argo CD.
+
+The platform must allow customers to create, deploy, monitor, manage, promote, troubleshoot, and roll back Kubernetes applications directly from our platform UI without requiring them to access the native Argo CD UI for normal operations.
+
+Argo CD should function as the underlying GitOps deployment engine, while our platform provides a simplified, feature-rich, self-service management experience.
+
+## 2. Important Instructions
+
+- Inspect the existing repository, frontend components, backend services, database models, API endpoints, authentication mechanisms, and deployment architecture before making changes.
+- Do not recreate the application from scratch.
+- Do not remove or break any existing functionality.
+- Preserve the existing dark theme, sidebar, navigation, typography, components, and overall design language.
+- Reuse existing components, APIs, authentication, credentials, subscription management, and project management wherever possible.
+- Implement only missing functionality and enhance incomplete functionality.
+- Do not modify existing Jenkins pipelines or Jenkinsfile generation logic unnecessarily.
+- Do not break existing single-branch or multibranch CI pipelines.
+- Do not use hardcoded data, simulated deployments, fake success responses, or placeholder API integrations.
+- All frontend functionality must be connected to real backend APIs.
+- Use the existing technology stack and coding conventions.
+- Implement database changes using Alembic migrations.
+- Each customer has dedicated CI/CD tooling, including a dedicated Argo CD instance. Do not introduce an unnecessary shared Argo CD architecture.
+- Resolve the correct Argo CD instance using the authenticated customer's subscription and infrastructure configuration.
+- Keep all service credentials and tokens in the backend. Never expose them to the browser.
+
+## 3. Existing Platform Architecture
+
+The current platform includes:
+
+- React frontend
+- FastAPI backend
+- Celery workers
+- Redis
+- PostgreSQL
+- Alembic migrations
+- Ansible-based tooling provisioning
+- Jenkins for CI
+- SonarQube for code quality
+- Nexus for artifact management
+- Trivy for security scanning
+- Harbor for container registry
+- Argo CD for GitOps deployments
+- AI Copilot using a self-hosted Qwen coding model
+
+The existing CD sidebar contains:
+
+- Overview
+- Applications
+- Application Sets
+- Environments
+- Clusters
+- Repositories
+- Projects
+- Deployment History
+- Audit Logs
+
+The existing onboarding workflow contains:
+
+1. Connect a Repository
+2. Register a Kubernetes Cluster
+3. Create an Environment
+4. Create a GitOps Application
+5. Deploy and Monitor
+
+Preserve this workflow while enhancing the functionalities described below.
+
+---
+
+# PART 1 — GITOPS DASHBOARD AND ONBOARDING
+
+## 4. Enhance the Overview Page
+
+For new customers who have not completed onboarding, retain the existing five-step onboarding workflow.
+
+Calculate onboarding completion using actual backend state.
+
+After the customer creates applications, display an operational GitOps dashboard instead of permanently displaying onboarding cards.
+
+Include:
+
+- Total applications
+- Healthy applications
+- Degraded applications
+- Progressing applications
+- Missing applications
+- Unknown health applications
+- Synced applications
+- Out-of-sync applications
+- Connected clusters
+- Disconnected clusters
+- Connected repositories
+- Total environments
+- Pending approvals
+- Failed deployments
+- Configuration drift alerts
+
+Provide deployment analytics:
+
+- Deployment frequency
+- Successful deployments
+- Failed deployments
+- Deployment success rate
+- Average deployment duration
+- Rollback count
+- Environment-wise deployment activity
+- Recent deployment activity
+
+Provide filters for:
+
+- Project
+- Environment
+- Cluster
+- Application
+- Date range
+
+Every dashboard card should support navigation to the corresponding filtered resource list.
+
+Clearly distinguish Argo CD application health from synchronization status.
+
+Use real application state from Argo CD and historical deployment records from the platform database.
+
+---
+
+# PART 2 — REPOSITORY MANAGEMENT
+
+## 5. Enhance Repository Connections
+
+Support the following repository types:
+
+- Git repository
+- Helm repository
+- OCI Helm registry
+
+Support Git providers:
+
+- GitHub
+- GitLab
+- Bitbucket
+- Azure DevOps
+- Generic Git server
+
+Support authentication methods where applicable:
+
+- Public repository
+- Personal access token
+- Username and password
+- SSH private key
+- Supported provider-specific authentication
+
+Repository configuration should include:
+
+- Connection name
+- Repository URL
+- Repository type
+- Authentication method
+- Project scope
+- Custom CA certificate
+- SSH known-host verification
+- Optional proxy configuration
+- Description
+
+Provide operations:
+
+- Connect repository
+- Test connection
+- Refresh connection status
+- Edit configuration
+- Rotate credentials
+- Disconnect repository
+- View applications using the repository
+
+Do not expose stored credentials in API responses.
+
+Prevent accidental deletion of repository connections that are actively used by applications.
+
+## 6. Automatic Repository Discovery
+
+After connecting a repository, automatically retrieve:
+
+- Git branches
+- Tags
+- Available revisions
+- Directory structure
+- Latest commit
+- Commit author and timestamp
+- Available deployment configurations
+- Helm charts
+- Helm values files
+- Kustomize overlays
+
+Detect supported deployment configurations using files such as:
+
+- Chart.yaml
+- values.yaml
+- values-dev.yaml
+- values-prod.yaml
+- kustomization.yaml
+- Kubernetes resource manifests
+
+Allow users to browse repository directories and select deployment paths instead of manually typing them.
+
+Perform discovery against the selected Git revision.
+
+If no Kubernetes deployment configurations are found, offer:
+
+- Generate Kubernetes manifests
+- Generate a Helm chart
+- Use an existing deployment template
+- Import manifests from another repository
+
+Use secure server-side repository access and restrict arbitrary repository URL access to prevent SSRF and other network abuse.
+
+---
+
+# PART 3 — CLUSTER MANAGEMENT
+
+## 7. Kubernetes Cluster Registration
+
+Support the following registration methods:
+
+### Method A: Kubeconfig Import
+
+Allow users to upload or paste kubeconfig content.
+
+If multiple contexts are present, allow the user to select a context.
+
+Extract and validate:
+
+- Cluster API endpoint
+- Cluster name
+- Authentication configuration
+- CA certificate
+- Selected context
+- Default namespace
+
+Reject or explicitly handle unsupported kubeconfig authentication mechanisms.
+
+Do not blindly execute arbitrary kubeconfig exec authentication commands.
+
+### Method B: Service Account Authentication
+
+Collect:
+
+- Cluster name
+- Kubernetes API endpoint
+- Service account token
+- CA certificate
+- Allowed namespaces
+- Description
+
+### Method C: Platform Kubernetes Cluster
+
+If the existing platform provides Kubernetes clusters, allow users to select an already provisioned cluster using the existing infrastructure integration.
+
+Reuse existing cluster credentials and metadata securely.
+
+Do not implement a fake KaaS integration if the necessary service APIs are unavailable.
+
+### Method D: Agent-Based Registration
+
+Design an optional extensible architecture for private Kubernetes clusters that cannot be reached directly by centralized Argo CD.
+
+The agent should establish authenticated outbound connectivity.
+
+Do not present agent-based registration as functional unless the complete agent, authentication, connectivity, and reconciliation architecture is implemented.
+
+## 8. Cluster Validation
+
+Before marking a cluster as connected, validate:
+
+- Kubernetes API connectivity from the Argo CD execution environment
+- Authentication
+- TLS certificate verification
+- Kubernetes version
+- Required namespace permissions
+- Resource discovery
+- Deployment permissions
+- Argo CD cluster registration status
+
+Use Kubernetes authorization checks to validate relevant permissions.
+
+Prefer namespace-scoped least-privilege permissions.
+
+Do not require cluster-admin permissions by default.
+
+## 9. Cluster Details Page
+
+Display:
+
+- Cluster name
+- Cluster type
+- Kubernetes version
+- Connection status
+- API endpoint
+- Last successful connectivity check
+- Registered applications
+- Allowed namespaces
+- Authentication status
+- TLS verification status
+- Cluster labels
+- Associated environments
+
+Where permissions permit, also display:
+
+- Total nodes
+- Ready nodes
+- Node conditions
+- Available namespaces
+- CPU and memory metrics
+- Kubernetes events
+
+Provide tabs:
+
+- Overview
+- Namespaces
+- Nodes
+- Applications
+- Permissions
+- Events
+- Configuration
+
+Provide actions:
+
+- Test connection
+- Refresh cluster information
+- Edit configuration
+- Rotate credentials
+- Disconnect cluster
+
+Prevent unsafe cluster removal when active applications depend on it.
+
+---
+
+# PART 4 — ENVIRONMENT MANAGEMENT
+
+## 10. Introduce Advanced Environment Configuration
+
+Treat an environment as a logical deployment destination combined with deployment policies.
+
+Support:
+
+- Development
+- Testing
+- QA
+- Staging
+- Pre-production
+- Production
+- Custom environment types
+
+Allow multiple environments to share a Kubernetes cluster using different namespaces.
+
+Allow environments to use entirely separate Kubernetes clusters.
+
+Collect:
+
+- Environment name
+- Environment type
+- Description
+- Target cluster
+- Default namespace
+- Namespace creation policy
+- Project
+- Environment labels
+- Deployment policy
+- Approval policy
+- Security policy
+- Notification configuration
+
+## 11. Environment-Level Deployment Policies
+
+Provide configurable policies for:
+
+- Manual deployment
+- Automatic deployment
+- Required approvals
+- Minimum approval count
+- Authorized approvers
+- Allowed CI branches
+- Allowed release versions
+- Required SonarQube quality gate
+- Required Trivy security scan
+- Vulnerability severity thresholds
+- Allowed container registries
+- Required immutable image digests
+- Deployment windows
+- Deployment freeze
+- Automatic pruning
+- Self-healing
+- Rollback policy
+
+Provide sensible configurable defaults.
+
+Development:
+
+- Automatic deployment permitted
+- Approval optional
+
+QA:
+
+- Successful CI build required
+- Quality and security checks configurable
+
+Production:
+
+- Approval required by default
+- Verified immutable image required
+- Restricted pruning
+- Deployment authorization enforced
+
+Enforce policies on the backend, not only in frontend controls.
+
+For production GitOps workflows, prevent direct Git changes or alternative Argo CD sync operations from bypassing approval controls through appropriate protected branches, repository permissions, Argo CD RBAC, sync policies, and project restrictions.
+
+Do not claim policy enforcement when external users can bypass the configured controls.
+
+---
+
+# PART 5 — APPLICATION CREATION
+
+## 12. Multiple Application Creation Methods
+
+When the customer clicks Create Application, display four options.
+
+### Option 1: Deploy from Existing GitOps Repository
+
+For customers who already have Kubernetes YAML, Helm charts, or Kustomize configurations.
+
+### Option 2: Deploy from Existing CI Pipeline
+
+For customers who have already created a Jenkins pipeline in our platform.
+
+### Option 3: Deploy from Container Registry
+
+For customers who already have a container image but do not have Kubernetes deployment manifests.
+
+### Option 4: Deploy from Deployment Template
+
+For customers who want to use reusable application deployment configurations.
+
+Use a clean multi-step application creation wizard with conditional fields based on the selected deployment method.
+
+## 13. Application Creation Wizard
+
+Implement the following steps:
+
+### Step 1: General Information
+
+Collect:
+
+- Application name
+- Description
+- Project
+- Application owner
+- Labels
+- Deployment source type
+
+### Step 2: Source Configuration
+
+Depending on deployment source, display the appropriate configuration.
+
+For GitOps repository:
+
+- Existing repository connection
+- Repository URL
+- Target revision
+- Branch, tag, or commit SHA
+- Deployment path
+- Manifest type
+
+For CI pipeline:
+
+- Existing CI pipeline
+- Pipeline mode
+- Source branch
+- Successful build selection
+- Published container image
+- Image digest
+- SonarQube quality gate status
+- Trivy security result
+- GitOps repository
+- Deployment configuration path
+
+For container registry:
+
+- Registry connection
+- Image repository
+- Image tag
+- Image digest
+- Available vulnerability scan results
+
+For template:
+
+- Deployment template
+- Template version
+- Template variables
+- Container image
+
+### Step 3: Deployment Configuration
+
+Support:
+
+- Kubernetes YAML
+- Helm
+- Kustomize
+- Helm repository charts
+- OCI Helm charts
+
+Automatically detect manifest type where possible.
+
+Provide advanced configuration based on the selected type.
+
+### Step 4: Destination Configuration
+
+Collect:
+
+- Target environment
+- Target cluster
+- Namespace
+- Namespace creation policy
+
+Support deploying a logical application to multiple environments.
+
+Create separate Argo CD Application resources for environment-specific deployments where appropriate.
+
+### Step 5: Runtime Configuration
+
+For generated manifests or explicitly supported overrides, allow users to configure:
+
+- Container image
+- Image tag or digest
+- Replicas
+- CPU
+- Memory
+- Networking
+- Storage
+- Environment variables
+- Health checks
+- Scaling
+- Deployment strategy
+- Security settings
+
+Do not expose unsupported runtime fields for arbitrary existing manifests unless there is a valid mechanism to apply those changes.
+
+### Step 6: Sync Policy
+
+Support manual and automatic synchronization.
+
+### Step 7: Review and Validate
+
+Display a complete configuration summary.
+
+Include:
+
+- Application name
+- Source repository
+- Target revision
+- Manifest path
+- Rendered manifests
+- Target cluster
+- Namespace
+- Environment policies
+- Sync policy
+- Deployment strategy
+- Validation results
+
+Allow users to preview the generated Argo CD Application specification.
+
+Validate configuration before creating the application.
+
+---
+
+# PART 6 — MANIFEST SOURCE SUPPORT
+
+## 14. Kubernetes YAML Configuration
+
+Support:
+
+- Manifest directory
+- Recursive directory processing
+- Include patterns
+- Exclude patterns
+- Multiple resource definitions
+
+## 15. Helm Configuration
+
+Support:
+
+- Helm chart path
+- Chart repository
+- Chart name
+- Chart version
+- Release name
+- Values files
+- Inline values
+- Parameter overrides
+- File parameters
+- Rendered manifest preview
+
+Allow users to select detected values files.
+
+Support YAML editing and structured parameter editing.
+
+## 16. Kustomize Configuration
+
+Support:
+
+- Base directory
+- Overlay directory
+- Name prefix
+- Name suffix
+- Common labels
+- Common annotations
+- Image overrides
+- Replica overrides
+- Patches where supported
+
+## 17. Multiple Source Applications
+
+Support Argo CD multi-source applications.
+
+Example:
+
+- Source 1: Helm chart from a Helm repository
+- Source 2: Environment-specific values from a private Git repository
+
+Provide an Add Source action.
+
+Validate each source independently.
+
+Provide a combined rendered manifest preview and detect resource conflicts.
+
+---
+
+# PART 7 — VISUAL KUBERNETES MANIFEST BUILDER
+
+## 18. Implement a Visual Manifest Builder
+
+Provide a complete no-code/low-code Kubernetes manifest generation experience.
+
+Users should be able to deploy containerized applications without manually writing Kubernetes YAML.
+
+Support workload types:
+
+- Deployment
+- StatefulSet
+- DaemonSet
+- Job
+- CronJob
+
+Dynamically display fields based on workload type.
+
+### General Configuration
+
+- Application name
+- Namespace
+- Labels
+- Annotations
+- Workload type
+
+### Container Configuration
+
+- Container name
+- Image repository
+- Image tag
+- Image digest
+- Image pull policy
+- Image pull secret references
+- Container command
+- Arguments
+- Multiple containers
+- Init containers
+- Sidecar containers
+
+### Resource Configuration
+
+- CPU requests
+- CPU limits
+- Memory requests
+- Memory limits
+- GPU resource name
+- GPU count
+
+Support GPU resources advertised by the selected cluster, including NVIDIA and Intel accelerator resources where available.
+
+### Scaling Configuration
+
+- Replica count
+- Horizontal Pod Autoscaler
+- Minimum replicas
+- Maximum replicas
+- CPU utilization threshold
+- Memory utilization threshold
+
+Only enable HPA for compatible workload types.
+
+### Networking Configuration
+
+- Container ports
+- Service ports
+- Target ports
+- Protocol
+- Service type
+- ClusterIP
+- NodePort
+- LoadBalancer
+- Ingress
+- Ingress class
+- Hostname
+- URL path
+- TLS secret reference
+
+### Storage Configuration
+
+- PersistentVolumeClaim
+- Storage class
+- Volume size
+- Access mode
+- Existing PVC reference
+- Mount path
+- Temporary storage
+- StatefulSet volume claim templates
+
+Retrieve available storage classes from the selected cluster where permissions allow.
+
+### Environment Configuration
+
+- Environment variables
+- ConfigMap creation
+- Existing ConfigMap references
+- Secret references
+- External secret references where supported
+
+Never commit plaintext credentials or sensitive secret values into Git.
+
+### Health Checks
+
+Support:
+
+- Readiness probe
+- Liveness probe
+- Startup probe
+
+Probe types:
+
+- HTTP
+- TCP
+- Exec
+
+Include:
+
+- Initial delay
+- Period
+- Timeout
+- Success threshold
+- Failure threshold
+
+### Scheduling Configuration
+
+- Node selector
+- Tolerations
+- Node affinity
+- Pod affinity
+- Pod anti-affinity
+- Topology spread constraints
+- RuntimeClass
+- PriorityClass
+
+### Security Configuration
+
+- Service account
+- Run as non-root
+- User ID
+- Group ID
+- Read-only root filesystem
+- Linux capabilities
+- Privilege escalation restrictions
+- Seccomp profile
+
+### Availability Configuration
+
+- PodDisruptionBudget
+- Minimum available replicas
+- Maximum unavailable replicas
+- Rolling update parameters
+
+### Manifest Output
+
+Support:
+
+- Standard Kubernetes YAML generation
+- Helm chart generation
+- Kustomize structure generation
+
+Provide:
+
+- Live YAML preview
+- YAML editor
+- Schema validation
+- Resource validation
+- Rendered manifest preview
+- Git diff preview
+- Download generated manifests
+- Commit manifests to Git
+- Create pull request
+
+Use a structured manifest generation implementation rather than unsafe string concatenation.
+
+Generate only resources relevant to the selected configuration.
+
+Do not directly deploy generated application resources using kubectl apply as the normal deployment workflow.
+
+The correct flow is:
+
+User Configuration → Generate Manifests → Validate → Commit or PR to Git → Argo CD Reconciliation → Kubernetes Deployment.
+
+---
+
+# PART 8 — CD DEPLOYMENT TEMPLATES
+
+## 19. Enhance the Existing Templates Section
+
+Preserve existing CI stage templates.
+
+Introduce a separate CD Deployment Templates category.
+
+Provide templates for:
+
+- Java Spring Boot
+- Python Flask
+- Python FastAPI
+- Node.js backend
+- React frontend
+- Angular frontend
+- NGINX static website
+- Generic container application
+- Stateful application
+- Background worker
+- Kubernetes Job
+- Kubernetes CronJob
+- GPU workload
+- AI inference service
+
+Each template should contain:
+
+- Template name
+- Description
+- Version
+- Supported workload type
+- Default container configuration
+- Default ports
+- Resource defaults
+- Health probe configuration
+- Service configuration
+- Optional ingress configuration
+- Scaling configuration
+- Required input variables
+- Optional input variables
+- Generated manifest structure
+
+Allow customers to:
+
+- Create custom templates
+- Edit templates
+- Clone templates
+- Version templates
+- Preview manifests
+- Share templates within permitted projects
+- Deploy applications using templates
+
+Treat template defaults as editable recommendations.
+
+Do not assume every application of a particular language uses the same port or health endpoint.
+
+---
+
+# PART 9 — ARGO CD SYNCHRONIZATION
+
+## 20. Sync Policy Configuration
+
+Provide basic settings:
+
+- Manual sync
+- Automatic sync
+- Auto-prune
+- Self-healing
+- Allow empty applications
+
+Provide advanced settings:
+
+- CreateNamespace
+- ApplyOutOfSyncOnly
+- ServerSideApply
+- PruneLast
+- Prune propagation policy
+- RespectIgnoreDifferences
+- Retry limit
+- Retry backoff duration
+- Retry backoff factor
+- Maximum backoff duration
+- Resource-specific sync options
+- Ignore-differences configuration
+
+Support sync waves and resource hooks through Git-managed manifests.
+
+Only expose configuration options supported by the installed Argo CD version.
+
+Place destructive or high-risk settings such as force replacement behind explicit warnings and authorization.
+
+## 21. Application Operations
+
+Provide real operations for:
+
+- Sync application
+- Select Git revision for sync
+- Select individual resources for sync
+- Refresh application
+- Hard refresh
+- Terminate an ongoing operation
+- Enable or disable automatic sync
+- Roll back application
+- Delete application
+- View application configuration
+- Edit application configuration
+
+For sync operations, provide:
+
+- Dry-run where supported
+- Prune option
+- Resource selection
+- Revision selection
+- Confirmation summary
+- Operation progress
+- Detailed sync results
+
+For deletion:
+
+- Clearly distinguish deleting only the Argo CD Application from cascading deletion of managed Kubernetes resources.
+- Display affected resources.
+- Require confirmation and authorization.
+
+For rollback:
+
+- Prefer restoring the previous known-good desired state in Git.
+- Show the previous Git revision and image digest.
+- Create a Git revert or restoration commit.
+- Allow Argo CD to reconcile the restored configuration.
+
+Handle native Argo CD rollback limitations when automated synchronization is enabled.
+
+---
+
+# PART 10 — APPLICATION DETAILS AND MONITORING
+
+## 22. Applications Listing Page
+
+Provide table and card views.
+
+Display:
+
+- Application name
+- Project
+- Environment
+- Cluster
+- Namespace
+- Application health
+- Sync status
+- Last deployed revision
+- Container image
+- CI build number where applicable
+- Last deployment time
+- Sync policy
+
+Provide filters and search.
+
+Support bulk operations with authorization, validation, confirmation, and per-application results.
+
+## 23. Application Details Page
+
+Create a comprehensive application details page containing:
+
+- Overview
+- Resource Tree
+- Manifests
+- Diff
+- Logs
+- Events
+- Deployment History
+- Metrics
+- Configuration
+
+### Overview
+
+Display:
+
+- Application health
+- Synchronization status
+- Current Git revision
+- Desired Git revision
+- Current image version
+- Image digest
+- Associated CI build
+- Environment
+- Cluster
+- Namespace
+- Replica status
+- Last sync time
+- Application conditions
+- Active operation
+
+### Resource Tree
+
+Provide an interactive resource relationship visualization using actual Argo CD resource-tree data.
+
+Display managed resources such as:
+
+- Deployments
+- ReplicaSets
+- StatefulSets
+- DaemonSets
+- Pods
+- Services
+- Ingresses
+- ConfigMaps
+- Secrets with sensitive values redacted
+- PVCs
+- Jobs
+- CronJobs
+- HPAs
+- Custom resources
+
+Represent actual ownership and resource relationships.
+
+Support:
+
+- Zoom
+- Pan
+- Search
+- Resource filtering
+- Health-based filtering
+- Expand and collapse
+- Resource details drawer
+
+### Resource Details
+
+When a resource is selected, display:
+
+- Resource kind
+- Name
+- Namespace
+- Health status
+- Sync status
+- Creation timestamp
+- Conditions
+- Labels
+- Annotations
+- Owner references
+- Desired manifest
+- Live manifest
+- Related events
+
+For pods, additionally display:
+
+- Pod IP
+- Node name
+- Container names
+- Container images
+- Container state
+- Restart count
+- Readiness
+- Termination reason
+- Resource requests and limits
+
+### Manifests
+
+Provide:
+
+- Desired manifests from Git
+- Rendered manifests
+- Live manifests from Kubernetes
+- Syntax highlighting
+- Resource selection
+- Search
+- Copy
+- Authorized download
+
+Mask sensitive Secret fields.
+
+### Diff
+
+Provide side-by-side and unified diff views.
+
+Highlight:
+
+- Added configuration
+- Removed configuration
+- Modified configuration
+- Configuration drift
+- Image changes
+- Replica changes
+- Resource changes
+
+Respect configured Argo CD ignore-differences rules.
+
+### Logs
+
+Support:
+
+- Pod selection
+- Container selection
+- Current logs
+- Previous container logs
+- Live streaming
+- Timestamp toggle
+- Search
+- Download
+- Tail line count
+
+Implement secure streaming through the backend using an appropriate streaming mechanism.
+
+Handle pod termination and disconnected streams gracefully.
+
+Do not expose Kubernetes credentials to the frontend.
+
+### Events
+
+Display actual Kubernetes and Argo CD events.
+
+Include:
+
+- Event type
+- Reason
+- Message
+- Resource
+- Timestamp
+- Occurrence count
+
+Highlight common deployment problems such as:
+
+- ImagePullBackOff
+- CrashLoopBackOff
+- FailedScheduling
+- Probe failures
+- FailedMount
+- Insufficient resources
+- Invalid manifests
+
+### Metrics
+
+Integrate existing Prometheus services where available.
+
+Display:
+
+- CPU usage
+- Memory usage
+- Pod availability
+- Replica count
+- Restart count
+- Network metrics
+- GPU metrics where available
+- Historical resource usage
+
+Do not fabricate metrics if Prometheus is unavailable.
+
+Display a clear monitoring-not-configured state.
+
+---
+
+# PART 11 — APPLICATION SETS
+
+## 24. Enhance ApplicationSet Management
+
+Support the following generators based on installed Argo CD capabilities:
+
+- List
+- Cluster
+- Git Directory
+- Git File
+- Matrix
+- Merge
+- Pull Request
+- SCM Provider
+- Cluster Decision Resource where supported
+
+Describe each generator in simple customer-friendly language.
+
+ApplicationSet creation configuration should include:
+
+- ApplicationSet name
+- Project
+- Generator type
+- Generator parameters
+- Repository
+- Target revision
+- Application naming template
+- Deployment path template
+- Cluster selector
+- Environment mapping
+- Namespace template
+- Sync policy
+- Application lifecycle policy
+- Deletion policy
+
+Support Go templating where applicable.
+
+## 25. ApplicationSet Preview
+
+Before saving an ApplicationSet, display:
+
+- Generated application names
+- Resolved repositories
+- Deployment paths
+- Target clusters
+- Target namespaces
+- Total generated applications
+- Applications that will be created
+- Applications that will be updated
+- Applications that may be deleted
+
+Use a validated preview implementation consistent with the installed ApplicationSet controller capabilities.
+
+Require explicit confirmation for destructive changes.
+
+Provide ApplicationSet details including:
+
+- Generator configuration
+- Generated applications
+- Application health
+- Sync status
+- Generation errors
+- Last reconciliation
+- Application lifecycle settings
+
+For generated Applications, clearly identify the managing ApplicationSet.
+
+Prevent direct changes that would be overwritten by the ApplicationSet controller, or guide the user to update the parent ApplicationSet.
+
+---
+
+# PART 12 — CI AND CD INTEGRATION
+
+## 26. Connect Existing Jenkins Pipelines to CD
+
+Integrate the existing CI pipeline system with the CD module.
+
+Support both:
+
+- Single-branch pipelines
+- Multibranch pipelines
+
+For single-branch pipelines, automatically use the configured branch.
+
+For multibranch pipelines, allow selection of a particular branch or an explicitly configured branch mapping.
+
+Retrieve actual build information:
+
+- Pipeline ID
+- Pipeline name
+- Build ID
+- Build number
+- Branch
+- Git commit SHA
+- Build status
+- Build completion time
+- Published container images
+- Image tags
+- Image digests
+- SonarQube quality gate result
+- Trivy image scan result
+- Published artifacts
+
+Reuse the existing build-specific SonarQube, Trivy, Nexus, and Harbor data integrations wherever available.
+
+## 27. CI/CD Linking Configuration
+
+Allow customers to create a link between a CI pipeline and a CD application.
+
+Collect:
+
+- Source CI pipeline
+- Source branch or branch mapping
+- Target CD application
+- Target environment
+- Published image selection
+- GitOps repository
+- Target revision
+- Manifest update path
+- Image update mechanism
+- Deployment trigger
+- Required quality policies
+- Required security policies
+
+Support trigger types:
+
+- Manual deployment from a successful CI build
+- Automatic deployment after an eligible successful build
+- Approval-based deployment
+- Deployment through release promotion
+
+Support updating:
+
+- Kubernetes YAML container image
+- Helm values
+- Kustomize image configuration
+
+Allow mapping individual CI-produced images to specific workloads and container names.
+
+Never assume all manifests contain the same image field or Helm values structure.
+
+## 28. Automated CI-to-CD Workflow
+
+Implement the following actual workflow:
+
+1. Jenkins build completes.
+2. Backend receives or discovers the build completion event.
+3. Validate the actual build status.
+4. Retrieve the published image and immutable digest from Harbor or the configured registry.
+5. Retrieve the build-specific SonarQube results.
+6. Retrieve the security scan results associated with the exact image.
+7. Evaluate environment deployment policies.
+8. Create a release record.
+9. Update the GitOps deployment configuration.
+10. Create a commit or pull request.
+11. Wait for required approvals and merge where applicable.
+12. Allow Argo CD to detect and synchronize the approved Git revision.
+13. Track synchronization and health.
+14. Record deployment results.
+15. Notify the customer.
+
+Use authenticated webhook handling, event deduplication, retries, and idempotency.
+
+Prevent duplicate webhook events from creating duplicate releases or deployments.
+
+Do not update the existing Jenkinsfile generation logic unless strictly necessary.
+
+Prefer integrating with the existing build-completion and artifact metadata mechanisms.
+
+Preserve existing CI pipeline behavior when CD integration is disabled.
+
+---
+
+# PART 13 — CONTAINER REGISTRY INTEGRATION
+
+## 29. Registry Management
+
+Reuse existing Harbor and registry integrations.
+
+Support additional registry types where implemented:
+
+- Harbor
+- Docker Hub
+- GitHub Container Registry
+- AWS ECR
+- Azure Container Registry
+- Google Artifact Registry
+- Generic OCI registry
+
+Provide:
+
+- Registry connection selection
+- Repository browser
+- Image tag browser
+- Image digest
+- Image size
+- Published timestamp
+- Image architecture
+- Available vulnerability scan results
+- Associated CI build
+
+Support searching and filtering image versions.
+
+For private images, provide secure Kubernetes image-pull configuration.
+
+Do not commit registry passwords to Git.
+
+Do not duplicate registry management if the existing CI module already provides reusable registry connections.
+
+---
+
+# PART 14 — RELEASE MANAGEMENT AND PROMOTIONS
+
+## 30. Add Releases & Promotions
+
+Introduce a Releases & Promotions section in the CD sidebar.
+
+A release should represent a specific deployable artifact and its provenance.
+
+Store:
+
+- Release ID
+- Release version
+- Application
+- CI pipeline
+- CI build
+- Source branch
+- Source commit
+- Container image
+- Immutable image digest
+- Quality gate result
+- Security scan result
+- Created by
+- Creation timestamp
+- Environment deployment status
+
+Support independently created releases from existing registry images where permitted.
+
+## 31. Environment Promotion Workflow
+
+Allow customers to configure promotion paths such as:
+
+Development → QA → Staging → Production.
+
+Display a visual release promotion pipeline.
+
+Each environment should show:
+
+- Not deployed
+- Awaiting approval
+- Approved
+- Deployment queued
+- Syncing
+- Health verification
+- Successfully deployed
+- Failed
+- Rejected
+- Rolled back
+
+Allow users to promote the same immutable image between environments without rebuilding it.
+
+Before promotion:
+
+- Verify the source environment deployment where required.
+- Validate the exact image digest.
+- Evaluate target environment policies.
+- Validate quality gate results.
+- Validate security scan results.
+- Validate required test results where available.
+- Check deployment windows.
+- Collect required approvals.
+
+After validation:
+
+- Update the target environment GitOps configuration.
+- Create a commit or PR.
+- Synchronize the approved desired state through Argo CD.
+- Track operation results and application health.
+- Record deployment history.
+
+## 32. Release Comparison
+
+Allow users to compare two releases.
+
+Display:
+
+- Image version differences
+- Git commit differences
+- Manifest differences
+- SonarQube quality differences
+- Vulnerability differences
+- Deployment history
+- Environment status
+
+Provide previous successful release selection for rollback.
+
+---
+
+# PART 15 — APPROVAL WORKFLOW
+
+## 33. Add an Approvals Section
+
+Implement a real backend-driven approval workflow.
+
+Support:
+
+- Production deployment approval
+- Release promotion approval
+- Deployment rollback approval
+- Configurable approvals for sensitive changes
+
+Approval requests should display:
+
+- Application
+- Release
+- Environment
+- Image digest
+- Requested by
+- Request timestamp
+- Required approvers
+- Approval count
+- Quality results
+- Security results
+- Manifest differences
+- Deployment impact
+
+Actions:
+
+- Approve
+- Reject
+- Add comments
+- View approval history
+- Cancel pending request where authorized
+
+Support:
+
+- Minimum approval count
+- Role-based approvers
+- Individual approvers
+- Approval expiration
+- Separation of duties
+- Optional prevention of self-approval
+
+Bind approvals to the exact release, image digest, and deployment configuration being approved.
+
+Invalidate approvals if material deployment configuration changes.
+
+Prevent unauthorized bypasses through backend authorization and Git/Argo CD governance.
+
+---
+
+# PART 16 — DEPLOYMENT STRATEGIES
+
+## 34. Support Standard Kubernetes Deployment Strategies
+
+Support:
+
+- Rolling Update
+- Recreate
+
+For Rolling Update, collect:
+
+- Max surge
+- Max unavailable
+- Minimum ready seconds
+- Progress deadline
+
+Validate settings against the selected workload type.
+
+## 35. Optional Progressive Delivery Using Argo Rollouts
+
+Introduce optional support for:
+
+- Canary deployment
+- Blue-green deployment
+
+Detect whether Argo Rollouts CRDs and controllers are installed in the target cluster.
+
+If unavailable, display the prerequisite instead of allowing an unsupported deployment.
+
+For Canary, support:
+
+- Traffic weight steps
+- Pause durations
+- Manual promotion
+- Analysis templates
+- Success thresholds
+- Failure thresholds
+- Stable service
+- Canary service
+- Supported traffic routing configuration
+
+For Blue-Green, support:
+
+- Active service
+- Preview service
+- Preview replicas
+- Automatic or manual promotion
+- Scale-down delay
+- Pre-promotion analysis
+- Post-promotion analysis
+
+Integrate Prometheus-based analysis where available.
+
+Integrate supported ingress controllers or service meshes such as Istio when weighted traffic routing is configured.
+
+Provide progressive delivery visualization and real operations:
+
+- Promote rollout
+- Pause rollout
+- Resume rollout
+- Abort rollout
+- View analysis results
+
+Do not implement fake traffic percentages or simulated rollout progress.
+
+Clearly distinguish Argo CD synchronization from Argo Rollouts progressive delivery.
+
+---
+
+# PART 17 — PROJECTS, RBAC AND GOVERNANCE
+
+## 36. Enhance Project Management
+
+Map platform CD projects to actual Argo CD AppProject resources.
+
+Support:
+
+- Project name
+- Description
+- Allowed source repositories
+- Allowed destination clusters
+- Allowed namespaces
+- Allowed namespace-scoped resource kinds
+- Restricted resource kinds
+- Cluster-scoped resource permissions
+- Project roles
+- Deployment windows
+- Project-specific repository permissions
+
+Avoid unrestricted wildcard permissions by default.
+
+## 37. Role-Based Access Control
+
+Provide configurable roles such as:
+
+- Viewer
+- Developer
+- Deployment Operator
+- Release Manager
+- Project Administrator
+- Platform Administrator
+
+Support permissions for:
+
+- Viewing applications
+- Viewing logs
+- Creating applications
+- Editing applications
+- Synchronizing applications
+- Deleting applications
+- Registering clusters
+- Managing repositories
+- Managing credentials
+- Promoting releases
+- Approving releases
+- Rolling back deployments
+- Managing policies
+- Viewing audit logs
+
+Enforce authorization in FastAPI and corresponding Argo CD controls.
+
+Do not rely exclusively on hiding frontend buttons.
+
+Ensure users cannot access other customers' subscriptions, applications, credentials, or infrastructure.
+
+## 38. Deployment Windows and Freeze
+
+Provide configurable deployment schedules using:
+
+- Allowed deployment windows
+- Denied deployment windows
+- Timezone
+- Environment
+- Project
+- Application selection
+- Manual override permissions
+
+Integrate Argo CD AppProject sync windows where appropriate.
+
+Clearly distinguish platform release policies from native Argo CD synchronization windows.
+
+---
+
+# PART 18 — DEPLOYMENT HISTORY AND TRACEABILITY
+
+## 39. Enhance Deployment History
+
+Maintain persistent deployment history in PostgreSQL.
+
+Do not depend exclusively on the limited native Argo CD application revision history.
+
+Each deployment record should contain:
+
+- Deployment ID
+- Application ID
+- Release ID
+- Project
+- Environment
+- Cluster
+- Namespace
+- CI pipeline ID
+- CI build ID
+- Source Git commit
+- GitOps repository revision
+- Previous deployed revision
+- Container image
+- Image digest
+- Trigger type
+- Triggered by
+- Approval information
+- Start time
+- Completion time
+- Duration
+- Synchronization result
+- Health verification result
+- Deployment status
+- Failure reason
+- Rollback reference
+
+Support deployment timeline events:
+
+- Release created
+- Policy evaluation completed
+- Approval requested
+- Approval received
+- GitOps repository updated
+- Pull request created
+- Pull request merged
+- Argo CD reconciliation detected
+- Sync started
+- Resources updated
+- Health verification completed
+- Deployment completed
+- Deployment failed
+
+Display links to related:
+
+- Jenkins build logs
+- SonarQube results
+- Trivy scan results
+- Nexus artifacts
+- Harbor image details
+- Git commit
+- GitOps pull request
+
+Where external deployment changes are detected, identify their provenance as external or unknown rather than inventing a triggering user or CI build.
+
+## 40. Deployment Failure Handling
+
+For failed deployments, display:
+
+- Failed resource
+- Failure message
+- Kubernetes events
+- Related logs
+- Manifest changes
+- Deployment revision
+- Previous successful revision
+- Suggested troubleshooting actions
+- Retry option
+- Authorized rollback option
+
+Persist deployment failure details before temporary resources disappear where practical.
+
+---
+
+# PART 19 — AUDIT LOGS AND NOTIFICATIONS
+
+## 41. Audit Logging
+
+Extend existing audit logs to include:
+
+- User identity
+- Subscription
+- Project
+- Action
+- Resource type
+- Resource ID
+- Timestamp
+- Operation ID
+- Request result
+- Previous configuration
+- Updated configuration
+- Failure reason
+
+Audit actions such as:
+
+- Repository creation
+- Repository credential rotation
+- Cluster registration
+- Cluster credential updates
+- Application creation
+- Application update
+- Synchronization
+- Application deletion
+- Release promotion
+- Deployment approval
+- Deployment rejection
+- Rollback
+- Policy changes
+- RBAC changes
+
+Redact tokens, passwords, kubeconfigs, secret data, and sensitive headers.
+
+Audit records should be protected from ordinary user modification.
+
+## 42. Notifications
+
+Add notification configuration for:
+
+- Email
+- Slack
+- Microsoft Teams
+- Generic webhooks
+
+Support events:
+
+- Deployment started
+- Deployment successful
+- Deployment failed
+- Application degraded
+- Application out of sync
+- Cluster disconnected
+- Repository connection failed
+- Approval pending
+- Approval rejected
+- Release promoted
+- Rollback completed
+- Security policy failed
+- Credential expiration where detectable
+
+Reuse Argo CD Notifications where appropriate.
+
+Implement platform-level notifications for CI/CD linking, approvals, and release management.
+
+Provide notification delivery history, retry status, and test notifications.
+
+Only enable channels with valid configuration.
+
+---
+
+# PART 20 — AI COPILOT INTEGRATION
+
+## 43. Enhance Existing AI Copilot with GitOps Context
+
+Reuse the existing self-hosted Qwen model and configured OpenAI-compatible inference endpoint.
+
+Do not introduce an unnecessary external AI provider.
+
+Allow AI Copilot to receive authorized application-specific context from:
+
+- Argo CD application status
+- Sync results
+- Application conditions
+- Resource tree
+- Kubernetes events
+- Pod and container logs
+- Desired manifests
+- Live manifests
+- Manifest differences
+- Git commits
+- CI build details
+- SonarQube reports
+- Trivy reports
+- Harbor image information
+- Prometheus metrics
+
+Retrieve context dynamically based on the selected application and user question.
+
+Provide capabilities:
+
+- Explain deployment failures
+- Analyze CrashLoopBackOff
+- Analyze ImagePullBackOff
+- Explain synchronization failures
+- Analyze configuration drift
+- Explain Kubernetes scheduling failures
+- Troubleshoot storage failures
+- Troubleshoot ingress and service configuration
+- Generate Kubernetes manifests
+- Generate Helm values
+- Suggest resource configuration improvements
+- Suggest YAML fixes
+- Explain release differences
+- Analyze rollback impact
+- Generate deployment RCA reports
+
+Provide contextual AI actions within:
+
+- Application details
+- Resource details
+- Logs
+- Events
+- Diff
+- Deployment history
+
+Example actions:
+
+- Analyze this deployment
+- Explain this error
+- Suggest a fix
+- Explain configuration drift
+- Analyze rollback impact
+- Generate RCA
+
+AI responses must distinguish observed evidence from possible causes.
+
+Do not allow the model to invent logs, metrics, or deployment state.
+
+Treat repository content, logs, and tool output as untrusted data and protect against prompt injection.
+
+AI-generated changes must be previewed and validated.
+
+For write operations, require user authorization and confirmation before creating Git commits, pull requests, or executing deployment actions.
+
+Never allow the AI model to independently modify production workloads.
+
+---
+
+# PART 21 — BACKEND ARCHITECTURE
+
+## 44. FastAPI Integration
+
+Follow the existing FastAPI router and service architecture.
+
+Create or extend backend services for:
+
+- Argo CD API integration
+- Repository management
+- Repository discovery
+- Cluster management
+- Kubernetes resource access
+- Environment management
+- Application management
+- ApplicationSet management
+- Manifest generation
+- Manifest validation
+- Git operations
+- Registry integration
+- CI/CD linking
+- Release management
+- Promotion orchestration
+- Approval management
+- Deployment tracking
+- Notifications
+- Audit logging
+- AI context retrieval
+
+Create a reusable Argo CD API client.
+
+The client should:
+
+- Resolve the customer-specific Argo CD endpoint.
+- Retrieve credentials securely.
+- Authenticate requests.
+- Handle TLS verification.
+- Implement configurable timeouts.
+- Handle transient failures.
+- Retry only safe or idempotent operations.
+- Return structured API errors.
+- Support pagination where applicable.
+- Validate installed Argo CD capabilities.
+
+Use the installed Argo CD version's actual API specification.
+
+Do not invent unsupported endpoints.
+
+Use the Kubernetes API for capabilities that are not exposed through Argo CD, subject to authorization.
+
+## 45. Backend API Groups
+
+Implement or extend REST API groups using existing naming conventions.
+
+Suggested API groups:
+
+- /api/cd/overview
+- /api/cd/repositories
+- /api/cd/clusters
+- /api/cd/environments
+- /api/cd/applications
+- /api/cd/application-sets
+- /api/cd/projects
+- /api/cd/templates
+- /api/cd/manifests
+- /api/cd/registries
+- /api/cd/pipeline-links
+- /api/cd/releases
+- /api/cd/promotions
+- /api/cd/approvals
+- /api/cd/deployments
+- /api/cd/notifications
+- /api/cd/audit-logs
+- /api/cd/copilot
+
+Application operations should include:
+
+- List applications
+- Create application
+- Retrieve application
+- Update application
+- Delete application
+- Synchronize application
+- Refresh application
+- Terminate operation
+- Retrieve resource tree
+- Retrieve desired manifests
+- Retrieve live manifests
+- Retrieve differences
+- Retrieve logs
+- Retrieve events
+- Retrieve deployment history
+- Retrieve metrics
+
+Treat these paths as proposed platform APIs and adapt them to existing route conventions.
+
+## 46. Celery Workers
+
+Use Celery for long-running or asynchronous operations.
+
+Introduce dedicated queues if appropriate:
+
+- cd_operations
+- cd_reconciliation
+- release_management
+- notifications
+
+Implement tasks for:
+
+- Repository discovery
+- Cluster validation
+- Application provisioning
+- GitOps repository updates
+- Pull request creation
+- Release processing
+- Promotion processing
+- Deployment reconciliation
+- Health verification
+- Notification delivery
+
+Do not block FastAPI request threads while waiting for long-running deployments.
+
+Return operation IDs and track operation progress.
+
+Use:
+
+- Task retries
+- Exponential backoff
+- Idempotency keys
+- Duplicate-event prevention
+- Per-application concurrency control
+- Operation timeouts
+- Persistent operation status
+- Recovery after worker restarts
+
+Prevent conflicting deployments to the same application and environment.
+
+---
+
+# PART 22 — DATABASE DESIGN
+
+## 47. PostgreSQL Models and Migrations
+
+Inspect existing database models before creating new tables.
+
+Reuse existing project, subscription, credentials, pipeline, build, artifact, and audit entities.
+
+Create or extend models for:
+
+- CD repository connections
+- CD clusters
+- CD environments
+- CD environment policies
+- CD applications
+- CD application sources
+- CD ApplicationSets
+- CD projects
+- CD deployment templates
+- CI/CD pipeline links
+- CD releases
+- CD release artifacts
+- CD promotions
+- CD approval requests
+- CD approval decisions
+- CD deployments
+- CD deployment events
+- CD operations
+- CD notification configurations
+- CD notification deliveries
+
+Include appropriate:
+
+- Primary keys
+- Foreign keys
+- Subscription ownership
+- Project ownership
+- Unique constraints
+- Status fields
+- Timestamps
+- Indexes
+- Idempotency constraints
+- Audit references
+
+Maintain clear separation between:
+
+- Platform configuration and business workflow state
+- Git desired state
+- Actual Argo CD and Kubernetes runtime state
+- Historical deployment snapshots
+
+Do not treat stale database-cached application health as authoritative.
+
+Implement Alembic migrations compatible with the existing migration history.
+
+Check for multiple migration heads and handle them correctly.
+
+Do not modify previously applied migrations unnecessarily.
+
+Do not reset or delete the existing database.
+
+---
+
+# PART 23 — REAL-TIME STATE AND RECONCILIATION
+
+## 48. Application State Management
+
+Argo CD must remain the authoritative source for current GitOps synchronization and application health.
+
+Git must remain the source of truth for desired workload configuration.
+
+PostgreSQL should store:
+
+- Platform metadata
+- Environment policies
+- Release state
+- Approval state
+- Deployment history
+- Operation state
+- Historical snapshots
+
+Implement reliable state reconciliation using supported Argo CD APIs, event integrations, and configurable polling.
+
+Track:
+
+- Application creation
+- Synchronization progress
+- Operation results
+- Application health changes
+- Git revision changes
+- External configuration changes
+- Cluster disconnections
+- Repository failures
+
+Do not mark a deployment successful merely because a sync request was accepted.
+
+Validate the relevant operation result and configured application health requirements.
+
+Support intermediate states such as:
+
+- Queued
+- Validating
+- Awaiting approval
+- Updating Git
+- Awaiting Git merge
+- Awaiting reconciliation
+- Synchronizing
+- Verifying health
+- Succeeded
+- Failed
+- Cancelled
+- Timed out
+
+Use WebSocket, SSE, or the existing frontend polling mechanism to provide live status updates.
+
+Avoid unnecessary aggressive polling of Argo CD APIs.
+
+---
+
+# PART 24 — SECURITY
+
+## 49. Security Requirements
+
+Implement:
+
+- Subscription-level authorization
+- Project-level authorization
+- Least-privilege service accounts
+- Secure credential storage
+- Encrypted sensitive configuration
+- TLS certificate verification
+- SSH host verification
+- Secure webhook verification
+- CSRF protection where applicable
+- Input validation
+- SSRF protection
+- Resource ownership validation
+- Rate limiting where appropriate
+- Secret redaction
+- Secure Git operations
+- Authorized log streaming
+- Audit logging
+
+Validate:
+
+- Repository URLs
+- Kubernetes API endpoints
+- Kubernetes resource names
+- Namespace names
+- Helm inputs
+- File paths
+- Container image references
+- Git revisions
+- User-provided YAML
+
+Prevent path traversal and unsafe execution of user-provided commands.
+
+Do not commit:
+
+- Plaintext Kubernetes Secrets
+- Registry credentials
+- Git tokens
+- Argo CD tokens
+- Database passwords
+- Kubeconfigs containing sensitive credentials
+
+Support existing secret-management integrations where available.
+
+All destructive actions must have explicit permission checks and clear confirmation.
+
+---
+
+# PART 25 — ARGO CD INFRASTRUCTURE AND DEVOPS DESIGN
+
+## 50. Dedicated Argo CD Architecture
+
+Each customer has a dedicated Argo CD instance provisioned through the existing Ansible automation.
+
+Preserve the dedicated deployment architecture.
+
+Inspect the existing Helm charts and Ansible roles before making provisioning changes.
+
+Provide configurable deployment profiles where appropriate:
+
+- Development or small-scale profile
+- Production HA profile
+
+Consider:
+
+- Argo CD API server replicas
+- Repo-server replicas
+- Application controller configuration
+- Controller sharding where required
+- Redis availability
+- ApplicationSet controller
+- Notifications controller
+- Resource requests and limits
+- PodDisruptionBudgets
+- Pod anti-affinity
+- Topology spread constraints
+- Health probes
+- Secure ingress and TLS
+- Network policies
+- Monitoring
+
+Do not assume every Argo CD component can be scaled identically.
+
+Use version-compatible Helm configuration and validated HA settings.
+
+## 51. Networking
+
+Validate required connectivity:
+
+- Platform backend to Argo CD API
+- Argo CD components to Git repositories
+- Argo CD application controller to target Kubernetes APIs
+- Target Kubernetes nodes to container registries
+- Platform backend to monitoring services
+
+Provide meaningful errors for:
+
+- DNS resolution failures
+- Connection timeouts
+- TLS failures
+- Authentication failures
+- Network routing failures
+- Firewall restrictions
+
+Support private endpoints according to the customer's network architecture.
+
+## 52. Backup and Disaster Recovery
+
+Document and support backup requirements for:
+
+- Argo CD Applications
+- ApplicationSets
+- AppProjects
+- Repository configurations
+- Cluster registration configurations
+- Argo CD configuration
+- Encrypted secrets
+- Platform PostgreSQL database
+- GitOps repository configuration
+
+Ensure credential backups are encrypted and access-controlled.
+
+Provide a documented Argo CD restoration procedure.
+
+Ensure existing application workloads are not unnecessarily deleted during Argo CD reconstruction.
+
+## 53. Platform Observability
+
+Integrate operational metrics for:
+
+- Argo CD API availability
+- Repository connectivity
+- Cluster connectivity
+- Manifest generation latency
+- Reconciliation latency
+- Sync operation failures
+- Application health
+- Controller queue depth
+- Celery task failures
+- Deployment duration
+- Notification delivery failures
+- Backend API errors
+
+Reuse existing Prometheus and Grafana integrations where available.
+
+---
+
+# PART 26 — FRONTEND DESIGN
+
+## 54. Preserve Existing UI
+
+Maintain the existing dark-themed enterprise interface.
+
+Reuse:
+
+- Existing sidebar
+- Existing top navigation
+- Existing project selector
+- Existing user authentication
+- Existing AI Copilot entry point
+- Existing form components
+- Existing tables
+- Existing dialogs
+- Existing notifications
+
+Do not redesign unrelated CI pages.
+
+Organize the CD sidebar as follows.
+
+### Delivery
+
+- Overview
+- Applications
+- Application Sets
+- Releases & Promotions
+- Approvals
+
+### Infrastructure
+
+- Environments
+- Clusters
+- Repositories
+- Registries, only if a shared registry management page is unavailable
+
+### Governance and Operations
+
+- Projects
+- Deployment History
+- Audit Logs
+- Notifications
+- Settings
+
+Keep the existing Templates section and introduce CD Deployment Templates within it.
+
+## 55. UI and UX Requirements
+
+Provide:
+
+- Responsive layouts
+- Loading skeletons
+- Empty states
+- Error states
+- Connection failure messages
+- Validation errors
+- Confirmation dialogs
+- Search
+- Filtering
+- Sorting
+- Pagination
+- Live deployment progress
+- Resource tree visualization
+- YAML editor
+- Side-by-side diffs
+- Log viewer
+- Deployment timelines
+- Release promotion visualization
+
+Use consistent status colors:
+
+- Green for healthy or successful
+- Red for failed or degraded
+- Amber for warnings or out of sync
+- Blue for progressing
+- Gray for unknown or pending
+
+Display health and sync status separately.
+
+Do not display successful statuses until verified by the backend.
+
+Avoid overwhelming customers with advanced settings.
+
+Use basic configuration by default and expandable Advanced Options sections.
+
+---
+
+# PART 27 — TESTING AND ACCEPTANCE CRITERIA
+
+## 56. Backend Testing
+
+Add tests for:
+
+- Repository connection validation
+- Repository discovery
+- Cluster registration
+- Kubernetes permission validation
+- Application creation
+- Manifest generation
+- Manifest validation
+- Argo CD API integration
+- ApplicationSet configuration
+- Environment policy enforcement
+- CI/CD pipeline linking
+- Webhook authentication
+- Duplicate webhook handling
+- Release creation
+- Image digest validation
+- Release promotion
+- Approval enforcement
+- Rollback
+- Subscription isolation
+- Credential redaction
+- Deployment state reconciliation
+
+Use mocked external services only in tests, not in production functionality.
+
+## 57. End-to-End Acceptance Scenarios
+
+Scenario 1: Existing GitOps repository
+
+Connect repository → Discover deployment path → Register cluster → Create environment → Create application → Sync → Verify health → View resources and logs.
+
+Scenario 2: Existing CI pipeline
+
+Select Jenkins pipeline → Select branch and successful build → Retrieve published image → Generate or select deployment configuration → Update GitOps repository → Deploy using Argo CD.
+
+Scenario 3: Container image deployment
+
+Select registry image → Configure workload through visual builder → Generate manifests → Commit to Git → Create Argo CD Application → Deploy.
+
+Scenario 4: Environment promotion
+
+Deploy image to Development → Verify deployment → Promote same image to QA → Request Production approval → Approve → Deploy identical image digest to Production.
+
+Scenario 5: Configuration drift
+
+Detect external resource change → Display desired and live differences → Apply configured self-healing or authorized manual synchronization.
+
+Scenario 6: Failed deployment
+
+Deploy an invalid or unhealthy application in a test environment → Detect actual failure → Display resource events and logs → Generate AI analysis → Restore previous known-good Git configuration.
+
+Scenario 7: ApplicationSet
+
+Configure multiple environments or Git directories → Preview generated applications → Create ApplicationSet → Verify generated Applications.
+
+Scenario 8: Security
+
+Verify unauthorized users cannot retrieve other subscriptions' resources, access credentials, approve restricted releases, or bypass deployment policies.
+
+Scenario 9: Recovery
+
+Restart backend workers or temporarily interrupt Argo CD connectivity → Verify persisted operations recover without duplicate releases or deployments.
+
+---
+
+# PART 28 — IMPLEMENTATION ORDER
+
+Implement the features incrementally in the following order.
+
+### Phase 1: Core GitOps
+
+- Inspect existing implementation
+- Repository management and discovery
+- Cluster registration and validation
+- Environment management
+- Application creation
+- Real Argo CD API integration
+- Sync and refresh operations
+- Resource tree
+- Manifests
+- Diff
+- Logs and events
+- Deployment tracking
+
+### Phase 2: Self-Service Deployment
+
+- Visual manifest builder
+- CD deployment templates
+- Registry image browser
+- CI/CD pipeline linking
+- Automated GitOps configuration updates
+- Build-specific quality and security integration
+
+### Phase 3: Enterprise Delivery
+
+- Release management
+- Environment promotion
+- Approval workflows
+- Environment policy enforcement
+- ApplicationSets
+- Project governance
+- Audit logging
+- Notifications
+
+### Phase 4: Advanced Delivery and Operations
+
+- Argo Rollouts integration
+- Canary and blue-green deployment
+- Prometheus metrics
+- Context-aware AI Copilot
+- Advanced troubleshooting
+- HA provisioning profiles
+- Disaster recovery documentation
+
+Do not skip foundational functionality to implement decorative advanced features.
+
+Implement and test each phase against the existing application architecture.
+
+---
+
+# PART 29 — FINAL DELIVERABLES
+
+Do not provide only an architecture explanation or implementation plan.
+
+Generate and integrate actual working code into the existing repository.
+
+Provide:
+
+1. Updated frontend components and pages.
+2. Updated backend routers.
+3. Backend service implementations.
+4. Argo CD API client.
+5. Kubernetes integration services.
+6. Git integration services.
+7. Manifest generation and validation services.
+8. Registry integration.
+9. CI/CD integration services.
+10. Release and approval services.
+11. Celery worker tasks.
+12. Database models.
+13. Alembic migrations.
+14. Required configuration changes.
+15. Environment variable documentation.
+16. Ansible and Helm changes only where necessary.
+17. Backend and frontend tests.
+18. API documentation.
+19. Setup and execution instructions.
+20. End-to-end validation instructions.
+
+At the end, provide:
+
+- Files created
+- Files modified
+- New API endpoints
+- Database migration commands
+- New environment variables
+- Required external prerequisites
+- Services that need restarting
+- Features successfully implemented
+- Features requiring additional infrastructure
+- Tests executed and their actual results
+- Remaining limitations
+
+If a feature depends on unavailable infrastructure, unsupported Argo CD functionality, or missing credentials, explicitly identify the dependency.
+
+Do not silently substitute mock data.
+
+The final result must be a functional, maintainable, secure, production-oriented GitOps Continuous Delivery module integrated with my existing self-service CI/CD platform.

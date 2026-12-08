@@ -1,0 +1,1244 @@
+# Implement a Complete Subscription-Based CI/CD SaaS Platform Using My Existing Frontend and Ansible Automation
+
+## 1. Primary Objective
+
+Extend my existing CI/CD platform into a fully functional, subscription-based, multi-tenant CI/CD SaaS application.
+
+I already have:
+
+- An existing CI/CD frontend application.
+- A CI pipeline builder.
+- Single-branch and multibranch pipeline functionality.
+- Stage Templates creation and reuse.
+- Jenkinsfile generation functionality.
+- A CD GitOps module inspired by Argo CD.
+- Repository, cluster, environment, application and ApplicationSet configuration screens.
+- Existing Ansible automation for installing and configuring Jenkins, Jenkins plugins, build tools, SonarQube, Nexus, Argo CD and related integrations.
+
+Do not rebuild or replace my existing frontend.
+
+Extend the existing project by implementing the missing backend, authentication, subscription provisioning, database persistence and real tool integrations.
+
+The final application must be functional end to end, not merely a frontend prototype.
+
+## 2. Preserve All Existing Functionality
+
+Do not remove, rewrite unnecessarily or break any existing functionality, including:
+
+- Existing CI pipeline builder.
+- Existing stage configuration forms.
+- Single-branch pipelines.
+- Multibranch pipelines.
+- Common and branch-specific stages.
+- Stage Templates.
+- Jenkinsfile generation and preview.
+- Existing CI/CD module navigation.
+- Harness-inspired contextual left sidebar.
+- CD onboarding workflow.
+- GitOps application creation wizard.
+- Repository and cluster registration forms.
+- Helm, OCI Helm, Kubernetes YAML and Kustomize deployment options.
+- ApplicationSets.
+- Argo CD resource tree, logs, events, synchronization and monitoring screens.
+
+Reuse existing frontend components, routes, types, utilities and design system.
+
+Replace mock API handlers with real backend API integrations without changing existing UI behavior unnecessarily.
+
+## 3. Required Technology Stack
+
+Preserve the existing frontend framework.
+
+Implement the backend using:
+
+- Python FastAPI.
+- PostgreSQL for persistent data.
+- SQLAlchemy ORM.
+- Alembic database migrations.
+- Redis and Celery for asynchronous background jobs.
+- Ansible Runner for executing existing Ansible playbooks.
+- GitHub REST API integration.
+- Jenkins REST API integration.
+- Argo CD REST API integration.
+- Secure JWT or server-side session authentication.
+- Argon2id or bcrypt password hashing.
+- Secure encrypted credential storage or Vault integration.
+- Server-Sent Events for live provisioning progress and logs.
+
+Generate a complete runnable full-stack project, including dependency files, configuration files, Dockerfiles, Docker Compose and Kubernetes deployment templates.
+
+## 4. Public Landing Page
+
+When a customer opens the platform URL for the first time, do not directly display the CI/CD workspace.
+
+Display a professional SaaS landing page.
+
+Include:
+
+- Platform branding.
+- Short description of the CI/CD platform.
+- Continuous Integration capabilities.
+- GitOps Continuous Delivery capabilities.
+- Dedicated Jenkins and Argo CD instances.
+- Automated infrastructure provisioning.
+- Subscribe Now button.
+- Login button.
+
+The public landing page must be accessible without authentication.
+
+The existing CI/CD workspace must only be accessible to authenticated customers with an active subscription.
+
+## 5. Customer Registration and Authentication
+
+Implement real customer registration, login and logout functionality.
+
+Registration fields:
+
+- Full name.
+- Organization name.
+- Email address.
+- Username.
+- Password.
+- Confirm password.
+
+Implement:
+
+- Unique username and email validation.
+- Secure password hashing.
+- Login with username and password.
+- Session management.
+- Protected frontend routes.
+- Protected backend endpoints.
+- Logout.
+- Session expiration.
+- Appropriate authentication error handling.
+
+Never store plaintext passwords.
+
+Do not expose JWT signing secrets, tool credentials or infrastructure credentials to the frontend.
+
+After successful registration, redirect the customer to the subscription page.
+
+If an existing customer logs in:
+
+- If no subscription exists, redirect to the subscription page.
+- If provisioning is running, redirect to the provisioning progress page.
+- If provisioning failed, display the failure status and authorized retry option.
+- If the subscription is active, redirect to the existing CI/CD workspace.
+
+## 6. Subscription Page
+
+Create a subscription page where the customer can subscribe to the CI/CD platform.
+
+For the initial implementation, support one subscription plan that includes:
+
+- Dedicated Jenkins instance.
+- Required Jenkins plugins.
+- Build tool configurations.
+- SonarQube integration.
+- Nexus integration.
+- Dedicated Argo CD instance.
+- CI pipeline management.
+- GitOps application management.
+
+Provide a Subscribe button.
+
+Do not require customers to provide:
+
+- Jenkins installation IP.
+- Argo CD installation IP.
+- Provider Kubernetes cluster credentials.
+- Ansible inventory.
+- Jenkins administrator credentials.
+- Jenkins API URL.
+- Argo CD administrator credentials.
+- Argo CD API URL.
+
+All provider infrastructure configuration must be managed internally by the platform.
+
+For now, subscription activation does not require a payment gateway.
+
+Do not simulate successful payment. Keep billing integration extensible for future implementation.
+
+## 7. Existing Ansible Code Integration
+
+This is one of the most important requirements.
+
+I already have Ansible playbooks, inventory files, roles, scripts and configuration files for installing and configuring all required CI/CD tools.
+
+Do not generate replacement installation playbooks unnecessarily.
+
+Create a backend Ansible integration service that executes my existing Ansible automation.
+
+Support a configurable Ansible project directory, playbook path and inventory path.
+
+Example environment configuration:
+
+ANSIBLE_PROJECT_DIR=/opt/ansible-automation
+
+ANSIBLE_INVENTORY_PATH=/opt/ansible-automation/inventory/hosts.ini
+
+ANSIBLE_PLAYBOOK_PATH=site.yml
+
+The inventory file contains the provider-controlled infrastructure IP addresses where Jenkins, Argo CD and related services must be installed.
+
+The backend must use the configured inventory file exactly as provided.
+
+Do not replace the inventory with localhost.
+
+Do not ask customers for inventory IP addresses.
+
+Support existing SSH authentication, SSH private keys, Ansible Vault configuration and Kubernetes access configuration securely.
+
+Never expose inventory files or infrastructure credentials through public APIs.
+
+Allow the provider to mount or configure the existing Ansible project directory at deployment time.
+
+If the existing Ansible code is not available inside the current workspace, create a clean integration interface and document exactly how I should attach my existing Ansible directory.
+
+Do not pretend that installation has succeeded when the playbook is unavailable.
+
+## 8. Subscription Provisioning Workflow
+
+When the customer clicks Subscribe, execute the following workflow automatically:
+
+1. Authenticate the customer.
+2. Validate that the customer does not already have an active or provisioning subscription.
+3. Generate a unique customer ID and subscription ID.
+4. Create a subscription record in PostgreSQL.
+5. Set subscription status to PROVISIONING.
+6. Create an asynchronous provisioning task.
+7. Execute the existing Ansible playbook using Ansible Runner.
+8. Pass subscription-specific variables to the existing playbook.
+9. Install and configure Jenkins, required plugins, tools and integrations.
+10. Install and configure Argo CD.
+11. Generate dedicated API service identities and credentials.
+12. Collect the actual installed tool endpoints.
+13. Store tool endpoint information and secure credential references.
+14. Validate Jenkins and Argo CD API connectivity.
+15. Mark the subscription as ACTIVE only after all required validations succeed.
+16. Allow the customer to access the CI/CD workspace.
+
+Support subscription-specific Ansible variables such as:
+
+- customer_id
+- subscription_id
+- tenant_id
+- namespace
+- jenkins_release_name
+- argocd_release_name
+- sonarqube_release_name
+- nexus_release_name
+- secret_name_prefix
+- provisioning_id
+
+Adapt these variables to the actual existing Ansible playbook interface.
+
+Do not assume that passing variables automatically changes existing hardcoded values.
+
+Document all variables that must be parameterized in my existing Ansible roles.
+
+For Kubernetes-based installations, generate a unique namespace and release identifiers for every subscription.
+
+For VM-based installations, use provider-controlled infrastructure allocation and unique instance identifiers.
+
+Prevent different customer subscriptions from overwriting each other's infrastructure.
+
+If multiple customers use the same inventory host or provider Kubernetes cluster, isolate their installations using unique namespaces, storage, service names, secrets and resource configurations.
+
+Do not allow conflicting Ansible provisioning executions.
+
+## 9. Asynchronous Ansible Execution
+
+Do not execute the entire Ansible installation inside a synchronous HTTP request.
+
+Implement the following architecture:
+
+Frontend → FastAPI → Celery Queue → Ansible Worker → Existing Ansible Playbook
+
+The subscription API must immediately return:
+
+- Subscription ID.
+- Provisioning task ID.
+- Current provisioning status.
+
+The worker must:
+
+- Load the configured inventory file.
+- Execute the configured playbook.
+- Pass validated subscription-specific variables.
+- Capture Ansible task events.
+- Capture installation progress.
+- Capture sanitized execution logs.
+- Persist task status.
+- Handle installation failures.
+- Support safe retry and recovery.
+
+Use Ansible Runner event handlers to capture task execution information.
+
+Never accept arbitrary playbook paths, shell commands or inventory paths from customers.
+
+Only execute provider-approved automation.
+
+Prevent duplicate provisioning jobs using database constraints, locking and idempotency keys.
+
+## 10. Provisioning Progress Page
+
+After subscription, redirect the customer to a dedicated provisioning progress page.
+
+Display:
+
+"Your CI/CD workspace is being prepared"
+
+Show actual progress for:
+
+- Subscription creation.
+- Infrastructure validation.
+- Namespace or instance preparation.
+- Jenkins installation.
+- Jenkins plugin configuration.
+- Build tool configuration.
+- SonarQube installation and integration.
+- Nexus installation and integration.
+- Argo CD installation.
+- API credential configuration.
+- Tool connectivity validation.
+- Workspace activation.
+
+Each task must support:
+
+- Pending.
+- Running.
+- Completed.
+- Failed.
+
+Display actual sanitized Ansible logs in an expandable section.
+
+Use real task events from the backend.
+
+Do not use fake timers, hardcoded progress percentages or simulated installation success.
+
+Persist progress so that refreshing the browser or logging out does not interrupt the installation.
+
+When provisioning completes successfully, provide an Open Workspace button and redirect to the existing CI/CD application.
+
+If installation fails, display the actual sanitized error and a safe retry option.
+
+## 11. Post-Installation Bootstrap and Tool Registration
+
+After Ansible successfully installs the tools, the platform must automatically discover or receive their actual service endpoints and authentication configuration.
+
+Extend the Ansible integration with a post-installation bootstrap contract.
+
+Each provisioning execution must produce structured machine-readable metadata containing:
+
+- Subscription ID.
+- Provider infrastructure identifier.
+- Namespace.
+- Jenkins service URL.
+- Jenkins API credential reference.
+- Argo CD service URL.
+- Argo CD API credential reference.
+- SonarQube service URL and credential reference.
+- Nexus service URL and credential reference.
+- Harbor or registry information, where applicable.
+- Installed tool versions.
+
+Prefer writing credential values directly into secure secret storage.
+
+The provisioning result must contain only credential references, not plaintext secret values.
+
+Support an installation-specific JSON result file or another authenticated structured output mechanism.
+
+Use dedicated Jenkins API service accounts and dedicated Argo CD API tokens.
+
+Do not use default administrator passwords as permanent integration credentials.
+
+Validate the actual API endpoints before activating the subscription.
+
+## 12. Subscription-to-Tool Instance Mapping
+
+Implement persistent customer-specific infrastructure mapping.
+
+Example:
+
+Customer A:
+
+- Subscription: sub-1001
+- Namespace: tenant-sub-1001
+- Jenkins: Jenkins instance A
+- Argo CD: Argo CD instance A
+
+Customer B:
+
+- Subscription: sub-1002
+- Namespace: tenant-sub-1002
+- Jenkins: Jenkins instance B
+- Argo CD: Argo CD instance B
+
+Store the actual installed endpoints in the database.
+
+When any customer creates a pipeline or GitOps application, resolve the correct tool instance using the authenticated customer's subscription.
+
+Never accept an arbitrary Jenkins or Argo CD URL from the pipeline creation request.
+
+Never use one hardcoded global Jenkins URL for all customers.
+
+Never route Customer A's pipelines to Customer B's Jenkins instance.
+
+A customer's existing pipelines must remain associated with the Jenkins instance where they were created.
+
+## 13. Database Design
+
+Generate PostgreSQL models and Alembic migrations for the following entities:
+
+### Users
+
+- id
+- username
+- email
+- password_hash
+- full_name
+- organization
+- role
+- created_at
+- updated_at
+
+### Subscriptions
+
+- id
+- user_id
+- plan
+- status
+- namespace
+- infrastructure_id
+- created_at
+- activated_at
+- updated_at
+
+### Provisioning Tasks
+
+- id
+- subscription_id
+- status
+- current_step
+- sanitized_error
+- started_at
+- completed_at
+
+### Tool Instances
+
+- id
+- subscription_id
+- tool_type
+- instance_name
+- service_url
+- namespace
+- credential_reference
+- version
+- status
+- created_at
+
+### GitHub Connections
+
+- id
+- subscription_id
+- connection_name
+- authentication_type
+- credential_reference
+- installation_id, if applicable
+- connection_status
+
+### Pipelines
+
+- id
+- subscription_id
+- jenkins_instance_id
+- pipeline_name
+- pipeline_type
+- repository_url
+- branch_configuration
+- jenkinsfile_path
+- jenkins_job_path
+- github_connection_id
+- trigger_configuration
+- pipeline_configuration
+- status
+- created_at
+- updated_at
+
+### Pipeline Creation Tasks
+
+- id
+- pipeline_id
+- current_step
+- status
+- error
+- created_at
+- updated_at
+
+### Webhook Mappings
+
+- id
+- subscription_id
+- repository_id
+- pipeline_id or associated pipeline references
+- github_webhook_id
+- webhook_secret_reference
+- jenkins_instance_id
+- status
+
+### GitOps Resources
+
+Create persistent models for:
+
+- Repositories.
+- Clusters.
+- Environments.
+- Applications.
+- ApplicationSets.
+- Projects.
+- Deployment history.
+- Audit logs.
+
+All customer-specific records must be associated with their subscription or tenant.
+
+Use database constraints and backend authorization to prevent cross-tenant access.
+
+## 14. Authenticated Customer Workspace
+
+After successful login and subscription activation, display the existing CI/CD application.
+
+Preserve the current left-side module navigation:
+
+- CI.
+- CD.
+- Stage Templates.
+
+Add a subscription status section under Settings.
+
+Display:
+
+- Subscription status.
+- Jenkins availability.
+- Argo CD availability.
+- SonarQube availability.
+- Nexus availability.
+- Installation date.
+
+Do not expose infrastructure IP addresses, API tokens or internal administrator credentials to customers.
+
+All existing CI pipelines, Stage Templates, CD repositories, clusters, environments and applications must initially be empty for a new customer.
+
+Do not create predefined or dummy resources.
+
+## 15. GitHub Repository Connection
+
+Implement real GitHub integration for customer application repositories.
+
+Support:
+
+- Personal Access Token for initial implementation.
+- GitHub App integration as an extensible production option.
+
+Allow the customer to:
+
+- Connect their GitHub account or repository credentials.
+- Test the connection.
+- Select or enter a repository.
+- View available branches.
+- Select a target branch.
+- Validate repository access.
+
+The backend must verify that the customer has the required permissions.
+
+For Jenkinsfile generation and repository webhook creation, validate the required repository content and webhook permissions.
+
+Store tokens securely.
+
+Never return stored token values to the frontend.
+
+## 16. End-to-End CI Pipeline Creation
+
+This is a mandatory functional workflow.
+
+When an authenticated customer creates a CI pipeline using my existing pipeline builder, execute the following steps:
+
+1. Validate the customer authentication.
+2. Resolve the customer's active subscription.
+3. Retrieve the Jenkins instance created during that subscription's Ansible provisioning.
+4. Retrieve the customer's authorized GitHub connection.
+5. Validate repository and branch access.
+6. Read the selected pipeline stages and Stage Templates.
+7. Generate the final Jenkinsfile.
+8. Validate the generated Jenkinsfile.
+9. Push the Jenkinsfile into the customer's application GitHub repository.
+10. Configure repository checkout credentials in the customer's dedicated Jenkins instance.
+11. Generate the appropriate Jenkins job configuration XML.
+12. Create a Jenkins job in the customer's dedicated Jenkins instance using the Jenkins REST API.
+13. Configure the job to use Pipeline script from SCM or the appropriate multibranch SCM configuration.
+14. Configure GitHub webhook integration.
+15. Verify Jenkins job creation.
+16. Persist pipeline metadata and instance mapping.
+17. Mark the pipeline as READY.
+18. Display the actual created pipeline in the existing UI.
+
+Do not create another Jenkins instance when a customer creates a pipeline.
+
+Do not execute the Ansible installation playbook again during pipeline creation.
+
+One customer's dedicated Jenkins instance must support multiple independent pipelines.
+
+## 17. Jenkinsfile Generation and GitHub Push
+
+Reuse my existing Jenkinsfile generation logic and Stage Template functionality.
+
+Move or share the authoritative generation logic with the backend so that generated configuration is validated server-side.
+
+The generated Jenkinsfile must contain the selected stage implementations.
+
+Do not replace stage commands with fake or placeholder commands.
+
+Push the Jenkinsfile into the selected GitHub repository and branch using the GitHub Contents API or an appropriate Git integration.
+
+Support:
+
+- Creating a new Jenkinsfile.
+- Updating an existing platform-managed Jenkinsfile.
+- Configurable Jenkinsfile path.
+- Commit messages.
+- Existing file SHA validation.
+- Branch-specific Jenkinsfiles.
+- Commit revision tracking.
+
+Do not silently overwrite a customer's existing Jenkinsfile.
+
+If a conflicting file exists, show an appropriate confirmation or allow an alternative Jenkinsfile path.
+
+For protected branches, support creating a pull request rather than bypassing repository protections.
+
+If a required pull request is pending, display a pending status until the Jenkinsfile is available in the configured target branch.
+
+Never embed repository tokens, passwords or infrastructure credentials into generated Jenkinsfiles.
+
+Use Jenkins credentials references instead.
+
+## 18. Jenkins API Integration
+
+Implement a dedicated Jenkins integration service.
+
+The service must resolve the Jenkins URL and authentication credentials dynamically from the customer's subscription.
+
+Support actual Jenkins API operations for:
+
+- Test connection.
+- Create credentials where required.
+- Create pipeline job.
+- Create multibranch pipeline job.
+- Update pipeline configuration.
+- Trigger build.
+- Retrieve job list.
+- Retrieve job details.
+- Retrieve build history.
+- Retrieve build status.
+- Retrieve build parameters.
+- Retrieve build console output.
+- Retrieve stage execution information where supported.
+- Stop running build.
+- Delete pipeline with confirmation.
+
+For a normal pipeline, configure:
+
+- Job type: Pipeline.
+- Definition: Pipeline script from SCM.
+- SCM: Git.
+- Repository URL.
+- Credentials ID.
+- Branch specifier.
+- Jenkinsfile path.
+- Lightweight checkout where supported.
+- GitHub webhook trigger.
+
+Use the Jenkins createItem API with validated configuration XML.
+
+Generate plugin-compatible XML based on the installed Jenkins version and plugins.
+
+Do not configure the job using inline Jenkinsfile content when SCM-based execution is selected.
+
+For each successful pipeline creation, store the actual Jenkins job identifier and URL path.
+
+## 19. Single-Branch and Multibranch Pipelines
+
+Preserve the existing pipeline creation options.
+
+For single-branch pipelines:
+
+- Configure the selected Git branch.
+- Push the Jenkinsfile to the selected branch.
+- Create a normal Jenkins Pipeline job.
+- Configure the selected webhook trigger.
+
+For multibranch pipelines:
+
+- Create a Jenkins Multibranch Pipeline job.
+- Configure GitHub Branch Source.
+- Configure repository credentials.
+- Configure branch discovery.
+- Configure pull request discovery when selected.
+- Configure branch filters.
+- Configure the Jenkinsfile script path.
+- Preserve common and branch-specific stage selections.
+- Generate and push the appropriate Jenkinsfile to each configured branch.
+- Trigger initial branch indexing where necessary.
+
+Ensure the required Jenkins plugins are installed through the existing Ansible automation.
+
+Do not assume that branches without a Jenkinsfile can execute a multibranch pipeline.
+
+## 20. Automatic GitHub Webhook Configuration
+
+Implement automatic webhook configuration during pipeline creation.
+
+The user should not manually create a webhook through GitHub or manually configure Jenkins.
+
+Use GitHub repository webhook APIs.
+
+Support:
+
+- Push events.
+- Pull request events when selected and supported.
+- Branch creation or discovery where applicable.
+
+Implement a centralized public webhook gateway within the platform backend.
+
+Do not publicly expose every customer's Jenkins instance.
+
+Example webhook endpoint:
+
+POST /api/webhooks/github/{webhook_id}
+
+When GitHub sends a webhook:
+
+1. Resolve the webhook mapping.
+2. Verify the GitHub HMAC SHA-256 signature using the original raw request body.
+3. Validate the repository identity.
+4. Validate the event type.
+5. Validate the customer's subscription status.
+6. Deduplicate webhook delivery IDs.
+7. Resolve the customer's dedicated Jenkins instance.
+8. Forward the validated event to the appropriate internal Jenkins webhook endpoint using the required original payload and headers.
+9. Record the webhook delivery status.
+
+For native Jenkins GitHub webhook processing, forward to the supported Jenkins GitHub webhook endpoint.
+
+Support single-pipeline and multibranch trigger behavior correctly.
+
+Use a durable asynchronous delivery mechanism with safe retries.
+
+Do not register duplicate repository webhooks unnecessarily.
+
+The final execution flow must be:
+
+Customer pushes code to GitHub → GitHub webhook → Platform webhook gateway → Customer's Jenkins → Fetch Jenkinsfile from GitHub → Execute pipeline.
+
+Use HTTPS for public webhook endpoints.
+
+## 21. Pipeline Creation Progress
+
+Pipeline creation involves several external operations.
+
+Implement an asynchronous pipeline creation workflow with persisted progress.
+
+Display actual progress in the existing UI:
+
+- Validating subscription.
+- Resolving Jenkins instance.
+- Validating repository.
+- Generating Jenkinsfile.
+- Pushing Jenkinsfile.
+- Configuring Jenkins credentials.
+- Creating Jenkins job.
+- Configuring GitHub webhook.
+- Validating pipeline configuration.
+
+Do not show successful pipeline creation before the required operations succeed.
+
+Support safe retries without duplicate Jenkins jobs, duplicate commits or duplicate webhooks.
+
+If one step fails, preserve successful operation metadata and resume or reconcile from the failed step.
+
+Do not silently delete customer GitHub content during failure recovery.
+
+## 22. Pipeline Execution and Monitoring
+
+After pipeline creation, all operations must target the Jenkins instance associated with that pipeline.
+
+Implement real integrations for:
+
+- Run Pipeline.
+- Build status.
+- Build number.
+- Build duration.
+- Build history.
+- Stage status.
+- Console logs.
+- Live log updates.
+- Abort build.
+- Last successful build.
+- Last failed build.
+- Webhook delivery information.
+
+Use the actual Jenkins APIs.
+
+Do not generate dummy build executions, fake logs or simulated successful stages.
+
+Display meaningful empty states before the first execution.
+
+## 23. End-to-End CD GitOps Integration
+
+Reuse my existing CD frontend.
+
+When a customer opens the CD module, resolve the dedicated Argo CD instance created during that customer's subscription provisioning.
+
+All GitOps operations must use that Argo CD instance.
+
+Implement actual Argo CD APIs for:
+
+- Repository registration.
+- Git repository authentication.
+- Helm repository registration.
+- OCI registry registration.
+- Kubernetes cluster registration.
+- Application creation.
+- ApplicationSet creation.
+- AppProject management.
+- Application synchronization.
+- Refresh and Hard Refresh.
+- Rollback where supported.
+- Application health and sync status.
+- Resource tree.
+- Kubernetes resources.
+- Pod logs.
+- Kubernetes events.
+- Desired and live manifests.
+- Resource diff.
+- Deployment history.
+- Service and Ingress endpoints.
+
+Use the installed Argo CD version's API specification.
+
+Do not introduce GitOps Agents.
+
+The dedicated Argo CD instance must manage the customer's connected destination Kubernetes clusters.
+
+The provider infrastructure inventory and the customer's application destination cluster are different concepts.
+
+Do not request customer destination cluster credentials during platform subscription.
+
+Collect destination cluster information through the existing CD cluster registration workflow.
+
+## 24. CI-to-CD Integration
+
+Preserve existing CI and CD independence.
+
+Optionally allow customers to link a CI pipeline with a GitOps application.
+
+When configured:
+
+- Jenkins builds the application.
+- Jenkins creates and pushes the container image.
+- Jenkins updates the configured GitOps repository with the new image tag.
+- Argo CD detects the GitOps repository change.
+- Argo CD synchronizes the application according to its configured synchronization policy.
+
+Do not automatically modify existing pipelines or deployment configurations without the customer's selection.
+
+## 25. Backend API Requirements
+
+Generate complete, documented FastAPI endpoints for:
+
+### Authentication
+
+- POST /api/auth/register
+- POST /api/auth/login
+- POST /api/auth/logout
+- GET /api/auth/me
+
+### Subscription
+
+- POST /api/subscriptions
+- GET /api/subscriptions/current
+- GET /api/subscriptions/current/status
+- GET /api/subscriptions/current/tools
+
+### Provisioning
+
+- GET /api/provisioning/{task_id}
+- GET /api/provisioning/{task_id}/events
+- POST /api/provisioning/{task_id}/retry
+
+### GitHub
+
+- POST /api/github/connections
+- POST /api/github/connections/test
+- GET /api/github/repositories
+- GET /api/github/repositories/{owner}/{repo}/branches
+
+### CI Pipelines
+
+- POST /api/pipelines
+- GET /api/pipelines
+- GET /api/pipelines/{pipeline_id}
+- PUT /api/pipelines/{pipeline_id}
+- DELETE /api/pipelines/{pipeline_id}
+- POST /api/pipelines/{pipeline_id}/run
+- GET /api/pipelines/{pipeline_id}/builds
+- GET /api/pipelines/{pipeline_id}/builds/{build_number}
+- GET /api/pipelines/{pipeline_id}/builds/{build_number}/logs
+- POST /api/pipelines/{pipeline_id}/builds/{build_number}/abort
+
+### Pipeline Provisioning
+
+- GET /api/pipeline-tasks/{task_id}
+- GET /api/pipeline-tasks/{task_id}/events
+- POST /api/pipeline-tasks/{task_id}/retry
+
+### Webhooks
+
+- POST /api/webhooks/github/{webhook_id}
+
+### CD
+
+Implement corresponding real endpoints for repositories, clusters, environments, projects, applications, ApplicationSets, synchronization, resource trees, logs, events and deployment history.
+
+Use consistent response models, request validation and error handling.
+
+Every protected endpoint must validate authentication and resource ownership.
+
+## 26. Backend Project Structure
+
+Generate a maintainable modular backend structure similar to:
+
+```text
+backend/
+├── app/
+│   ├── main.py
+│   ├── config.py
+│   ├── database.py
+│   ├── security.py
+│   ├── api/
+│   │   ├── auth.py
+│   │   ├── subscriptions.py
+│   │   ├── provisioning.py
+│   │   ├── github.py
+│   │   ├── pipelines.py
+│   │   ├── webhooks.py
+│   │   └── gitops.py
+│   ├── models/
+│   ├── schemas/
+│   ├── repositories/
+│   ├── services/
+│   │   ├── auth_service.py
+│   │   ├── subscription_service.py
+│   │   ├── ansible_service.py
+│   │   ├── instance_resolver.py
+│   │   ├── bootstrap_service.py
+│   │   ├── credential_service.py
+│   │   ├── github_service.py
+│   │   ├── jenkins_service.py
+│   │   ├── jenkinsfile_generator.py
+│   │   ├── jenkins_job_generator.py
+│   │   ├── pipeline_orchestrator.py
+│   │   ├── webhook_service.py
+│   │   └── argocd_service.py
+│   └── workers/
+│       ├── celery_app.py
+│       ├── provisioning_worker.py
+│       ├── pipeline_worker.py
+│       └── webhook_worker.py
+├── alembic/
+├── tests/
+├── requirements.txt
+├── Dockerfile
+└── .env.example
+```
+
+Keep the existing frontend structure intact.
+
+## 27. Security and Tenant Isolation
+
+Implement real multi-tenant security.
+
+Requirements:
+
+- Secure authentication.
+- Password hashing.
+- Tenant-scoped database queries.
+- Subscription ownership validation.
+- Tool instance ownership validation.
+- Encrypted secret storage.
+- Dedicated API service identities.
+- Secret masking in logs.
+- HTTPS support.
+- GitHub webhook signature verification.
+- Rate limiting.
+- Input validation.
+- Restricted CORS configuration.
+- CSRF protection when cookie-based authentication is used.
+- Audit logs.
+- Safe external API timeouts.
+- Controlled infrastructure endpoint access.
+- Protection against SSRF and command injection.
+
+Do not permit customers to execute arbitrary Ansible commands.
+
+Separate the privileged Ansible worker from the normal application backend.
+
+The normal backend must not require infrastructure administrator permissions.
+
+For Kubernetes installations, support:
+
+- Separate customer namespaces.
+- Dedicated secrets.
+- ResourceQuotas.
+- LimitRanges.
+- NetworkPolicies.
+- Dedicated ServiceAccounts.
+- Restricted build agents.
+- Persistent volume isolation.
+
+Prevent customer-controlled pipeline execution from accessing the platform backend, other customer namespaces, provider infrastructure credentials or the Kubernetes host.
+
+Namespace separation alone must not be treated as a complete security boundary.
+
+## 28. Deployment Configuration
+
+Generate the required deployment files.
+
+For local development, provide Docker Compose containing:
+
+- Existing frontend.
+- FastAPI backend.
+- PostgreSQL.
+- Redis.
+- Celery provisioning worker.
+- Celery pipeline and webhook worker.
+
+Mount the existing Ansible automation directory into the provisioning worker.
+
+Allow the provider to configure the Ansible inventory path through environment variables.
+
+For Kubernetes deployment, provide:
+
+- Frontend Deployment and Service.
+- Backend Deployment and Service.
+- Provisioning Worker Deployment.
+- Pipeline Worker Deployment.
+- PostgreSQL and Redis configuration or external service references.
+- ConfigMaps.
+- Secret references.
+- Persistent storage configuration.
+- ServiceAccounts and RBAC.
+- Ingress.
+- Health checks.
+- Resource requests and limits.
+
+Expose one public platform URL.
+
+Route frontend requests and backend API requests through the same public domain where possible.
+
+Keep Jenkins and Argo CD internal unless explicitly required otherwise.
+
+Expose only the required webhook gateway endpoint for external GitHub events.
+
+## 29. Configuration File
+
+Generate a complete .env.example file with configuration placeholders for:
+
+- DATABASE_URL
+- REDIS_URL
+- JWT_SECRET_KEY or session configuration
+- SECRET_ENCRYPTION_KEY or Vault configuration
+- PUBLIC_BASE_URL
+- FRONTEND_URL
+- ANSIBLE_PROJECT_DIR
+- ANSIBLE_INVENTORY_PATH
+- ANSIBLE_PLAYBOOK_PATH
+- ANSIBLE_PRIVATE_KEY_PATH
+- ANSIBLE_VAULT configuration reference
+- PROVISIONING_TIMEOUT
+- GITHUB_APP_ID, where applicable
+- GITHUB_APP_PRIVATE_KEY reference, where applicable
+
+Do not configure a single static Jenkins URL or Argo CD URL for all customers.
+
+Those values must be obtained from each subscription's provisioning result.
+
+Do not include real credentials in source code.
+
+## 30. Provider Administration
+
+Create a restricted platform administrator section.
+
+Allow administrators to:
+
+- View customer subscriptions.
+- View provisioning status.
+- Inspect sanitized provisioning logs.
+- Retry failed provisioning.
+- View installed tool health.
+- View infrastructure allocations.
+- Identify failed pipeline creation tasks.
+- Review audit logs.
+
+Do not allow normal customers to access provider administration.
+
+Infrastructure inventory and provider Ansible configuration must remain administrator-controlled.
+
+## 31. Mandatory End-to-End Acceptance Tests
+
+Generate automated tests and document manual verification steps for the following scenarios.
+
+### Scenario A: New customer subscription
+
+- Customer opens public platform URL.
+- Customer registers using username and password.
+- Customer subscribes.
+- Existing Ansible playbook is triggered using the provider-configured inventory.
+- Jenkins and Argo CD are provisioned.
+- Actual service endpoints and credentials are registered.
+- Subscription becomes ACTIVE.
+- Customer logs in and accesses the existing CI/CD workspace.
+
+### Scenario B: First pipeline
+
+- Customer connects GitHub.
+- Customer selects repository and stages.
+- Customer creates a pipeline.
+- Jenkinsfile is generated.
+- Jenkinsfile is committed to GitHub.
+- Jenkins job is created in the customer's provisioned Jenkins instance.
+- GitHub webhook is registered.
+- Pipeline becomes READY.
+
+### Scenario C: Automatic execution
+
+- Developer pushes code to GitHub.
+- GitHub sends a webhook.
+- Webhook gateway validates the event.
+- Correct customer Jenkins instance receives the event.
+- Jenkins executes the pipeline using the repository Jenkinsfile.
+- Actual build status and logs appear in the platform UI.
+
+### Scenario D: Multiple pipelines
+
+- Customer creates three different pipelines.
+- All three pipelines use the same Jenkins instance provisioned during subscription.
+- No additional Jenkins installation occurs.
+
+### Scenario E: Second customer
+
+- A second customer registers and subscribes.
+- Ansible provisions separate tool instances.
+- Customer B creates a pipeline.
+- The pipeline is created only in Customer B's Jenkins.
+- Customer A cannot access Customer B's pipelines, credentials or applications.
+
+### Scenario F: GitOps application
+
+- Customer connects a GitOps repository.
+- Customer registers a destination Kubernetes cluster.
+- Customer creates an environment.
+- Customer creates a GitOps application.
+- Application is created in the customer's provisioned Argo CD instance.
+- Application synchronization and resource monitoring work from the platform UI.
+
+### Scenario G: Failure handling
+
+Test:
+
+- Ansible installation failure.
+- Unavailable inventory.
+- Jenkins readiness failure.
+- GitHub authentication failure.
+- Protected Git branch.
+- Existing Jenkinsfile conflict.
+- Jenkins job creation failure.
+- Duplicate webhook delivery.
+- Duplicate subscription request.
+- Backend restart during provisioning.
+- Unauthorized cross-tenant access.
+
+## 32. No Dummy Data or Fake Backend
+
+This requirement is mandatory.
+
+Do not implement the requested functionality using:
+
+- Mock subscriptions.
+- Fake user authentication.
+- Hardcoded customer records.
+- Dummy Jenkins instances.
+- Dummy Argo CD instances.
+- Fake installation logs.
+- Artificial installation progress.
+- Fake GitHub repositories.
+- Simulated pipeline creation.
+- Fake Jenkins build logs.
+- Dummy CD applications.
+- Browser localStorage as the primary database.
+- setTimeout-based fake provisioning.
+
+Use PostgreSQL and actual backend integrations.
+
+If an external service is unavailable, display the actual error or unconfigured state.
+
+Never pretend an operation has succeeded.
+
+Test fixtures are permitted only inside the automated testing environment.
+
+## 33. Final Deliverables
+
+Generate all necessary source code and configuration files inside the existing project.
+
+Provide:
+
+1. Updated existing frontend.
+2. Complete FastAPI backend.
+3. Authentication and authorization.
+4. PostgreSQL models and migrations.
+5. Subscription management.
+6. Ansible Runner integration.
+7. Celery workers.
+8. Provisioning progress integration.
+9. Customer-specific tool instance registration.
+10. Jenkins REST API integration.
+11. GitHub repository integration.
+12. Jenkinsfile GitHub push functionality.
+13. Jenkins job configuration generation.
+14. GitHub webhook gateway.
+15. Argo CD API integration.
+16. Secure credential management.
+17. Dockerfiles.
+18. Docker Compose configuration.
+19. Kubernetes deployment templates.
+20. Environment configuration examples.
+21. Automated tests.
+22. Complete README with setup and deployment instructions.
+23. Ansible integration documentation specifying exactly how to attach my existing inventory, playbooks, roles and scripts.
+
+Do not provide only an architecture explanation or UI design.
+
+Implement actual backend services, API handlers, database models, frontend API integration and execution workflows.
+
+Where integration depends on my existing Ansible files, create a real configurable integration adapter and clearly document the required input variables and provisioning output contract.
+
+Before making changes, inspect the existing project structure.
+
+Reuse existing frontend logic wherever possible.
+
+Do not overwrite existing CI, CD or Stage Templates functionality.
+
+Do not claim that external installation or API integration has been tested unless it has actually been executed successfully.
+
+The final result must be a complete, runnable subscription-based CI/CD SaaS platform that can be deployed on my infrastructure and connected to my existing Ansible automation.

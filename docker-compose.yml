@@ -1,0 +1,109 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cicd_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cicd_pass_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-cicd_saas}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cicd_user} -d ${POSTGRES_DB:-cicd_saas}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    env_file:
+      - ./.env
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-cicd_user}:${POSTGRES_PASSWORD:-cicd_pass_change_me}@postgres:5432/${POSTGRES_DB:-cicd_saas}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      ANSIBLE_PROJECT_DIR: /opt/ansible-automation
+      ANSIBLE_INVENTORY_PATH: /opt/ansible-automation/inventory/hosts.ini
+      BOOTSTRAP_OUTPUT_DIR: /var/lib/cicd-platform/bootstrap
+    volumes:
+      - ${HOST_ANSIBLE_PROJECT_DIR:-./ansible-automation}:/opt/ansible-automation:ro
+      - bootstrapdata:/var/lib/cicd-platform/bootstrap
+      - ./inline-commands.json:/app/applet/inline-commands.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  celery-provisioning-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: celery -A app.workers.celery_app worker -Q provisioning -c 2 --loglevel=info
+    env_file:
+      - ./.env
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-cicd_user}:${POSTGRES_PASSWORD:-cicd_pass_change_me}@postgres:5432/${POSTGRES_DB:-cicd_saas}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      ANSIBLE_PROJECT_DIR: /opt/ansible-automation
+      ANSIBLE_INVENTORY_PATH: /opt/ansible-automation/inventory/hosts.ini
+      BOOTSTRAP_OUTPUT_DIR: /var/lib/cicd-platform/bootstrap
+    volumes:
+      - ${HOST_ANSIBLE_PROJECT_DIR:-./ansible-automation}:/opt/ansible-automation:ro
+      - bootstrapdata:/var/lib/cicd-platform/bootstrap
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  celery-pipeline-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: celery -A app.workers.celery_app worker -Q pipelines,webhooks -c 4 --loglevel=info
+    env_file:
+      - ./.env
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-cicd_user}:${POSTGRES_PASSWORD:-cicd_pass_change_me}@postgres:5432/${POSTGRES_DB:-cicd_saas}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - ./inline-commands.json:/app/applet/inline-commands.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  redisdata:
+  bootstrapdata:

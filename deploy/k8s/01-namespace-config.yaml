@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cicd-saas-control-plane
+  labels:
+    app.kubernetes.io/part-of: devforge-cicd-saas
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cicd-saas-config
+  namespace: cicd-saas-control-plane
+data:
+  ENVIRONMENT: "production"
+  PUBLIC_BASE_URL: "https://cicd.example.com"
+  FRONTEND_URL: "https://cicd.example.com"
+  CORS_ORIGINS: "https://cicd.example.com"
+  PROVIDER_INFRA_MODE: "kubernetes"
+  PROVIDER_CLUSTER_ID: "provider-cluster-01"
+  ANSIBLE_PROJECT_DIR: "/opt/ansible-automation"
+  ANSIBLE_INVENTORY_PATH: "/opt/ansible-automation/inventory/hosts.ini"
+  ANSIBLE_PLAYBOOK_PATH: "site.yml"
+  ANSIBLE_HOST_KEY_CHECKING: "False"
+  BOOTSTRAP_OUTPUT_DIR: "/var/lib/cicd-platform/bootstrap"
+  COOKIE_SECURE: "true"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cicd-saas-secrets
+  namespace: cicd-saas-control-plane
+type: Opaque
+stringData:
+  DATABASE_URL: "postgresql+psycopg2://cicd_user:REPLACE_WITH_STRONG_DB_PASSWORD@postgres:5432/cicd_saas"
+  REDIS_URL: "redis://redis:6379/0"
+  CELERY_BROKER_URL: "redis://redis:6379/0"
+  CELERY_RESULT_BACKEND: "redis://redis:6379/1"
+  JWT_SECRET_KEY: "REPLACE_WITH_64_CHAR_RANDOM_JWT_SIGNING_SECRET"
+  SECRET_ENCRYPTION_KEY: "REPLACE_WITH_BASE64_FERNET_KEY"

@@ -1,0 +1,190 @@
+fullnameOverride: jenkins
+controller:
+  podAnnotations:
+    ci.integration-revision: "{{ integrations_revision.stdout }}-{{ github_revision.stdout }}"
+  serviceType: {{ jenkins_service_type | default('NodePort') }}
+  numExecutors: 0
+  admin:
+    existingSecret: ci-admin
+    userKey: username
+    passwordKey: password
+  additionalPlugins:
+    - sonar
+    - job-dsl
+    - credentials-binding
+    - aws-credentials
+    - pipeline-stage-view
+    - config-file-provider
+    - maven-plugin
+    - github-branch-source
+    - timestamper
+    - email-ext
+    - mailer
+    - matrix-auth
+  additionalExistingSecrets:
+{% for key in ['sonar','hook','nexus','robot','harbor'] %}
+    - name: ci-integrations
+      keyName: {{ key }}
+{% endfor %}
+{% if github_revision.stdout %}
+    - {name: ci-github, keyName: username}
+    - {name: ci-github, keyName: pat}
+{% endif %}
+  JCasC:
+    configScripts:
+      ci-credentials: |
+        credentials:
+          system:
+            domainCredentials:
+              - credentials:
+                  - string:
+                      scope: GLOBAL
+                      id: sonarqube-token
+                      secret: "${ci-integrations-sonar}"
+                  - string:
+                      scope: GLOBAL
+                      id: sonar-webhook
+                      secret: "${ci-integrations-hook}"
+                  - usernamePassword:
+                      scope: GLOBAL
+                      id: nexus-credentials
+                      username: jenkins-publisher
+                      password: "${ci-integrations-nexus}"
+                  - usernamePassword:
+                      scope: GLOBAL
+                      id: harbor-credentials
+                      username: "${ci-integrations-robot}"
+                      password: "${ci-integrations-harbor}"
+{% if github_revision.stdout %}
+                  - usernamePassword:
+                      scope: GLOBAL
+                      id: github-credentials
+                      username: "${ci-github-username}"
+                      password: "${ci-github-pat}"
+{% endif %}
+      ci-tools: |
+        tool:
+          git:
+            installations:
+              - name: Default
+                home: git
+          maven:
+            installations:
+              - name: maven3
+                properties:
+                  - installSource:
+                      installers:
+                        - maven: {id: "3.9.11"}
+          sonarRunnerInstallation:
+            installations:
+              - name: SonarScanner
+                properties:
+                  - installSource:
+                      installers:
+                        - sonarRunnerInstaller: {id: "7.3.0.5189"}
+          mavenGlobalConfig:
+            globalSettingsProvider:
+              mvn: {settingsConfigId: nexus-config}
+      ci-services: |
+        unclassified:
+          sonarGlobalConfiguration:
+            installations:
+              - name: sonar-server
+                serverUrl: http://sonarqube.{{ sonar_namespace }}.svc:9000
+                credentialsId: sonarqube-token
+          globalConfigFiles:
+            configs:
+              - globalMavenSettings:
+                  id: nexus-config
+                  name: Nexus Maven settings
+                  providerId: org.jenkinsci.plugins.configfiles.maven.GlobalMavenSettingsConfig
+                  content: "<settings/>"
+                  serverCredentialMappings:
+                    - {serverId: maven-releases, credentialsId: nexus-credentials}
+                    - {serverId: maven-snapshots, credentialsId: nexus-credentials}
+persistence:
+  enabled: true
+  size: 8Gi
+{% if storage_class %}
+  storageClass: {{ storage_class }}
+{% endif %}
+agent:
+  podName: java-agent
+  customJenkinsLabels: "java-agent"
+  additionalContainers:
+    - sideContainerName: kaniko
+      image: {repository: gcr.io/kaniko-project/executor, tag: "debug"}
+      command: /busybox/sh
+      args: "-c 'mkdir -p /bin && ln -sf /busybox/* /bin/ && while true; do /busybox/sleep 3600; done'"
+      TTYEnabled: true
+      privileged: false
+      resources:
+        requests: {cpu: 250m, memory: 2Gi}
+        limits: {memory: 4Gi}
+    - sideContainerName: trivy
+      image: {repository: aquasec/trivy, tag: "latest"}
+      command: sleep
+      args: "8640000"
+      TTYEnabled: true
+      privileged: false
+      resources:
+        requests: {cpu: 100m, memory: 1Gi}
+        limits: {memory: 3Gi}
+
+additionalAgents:
+  # Python runtime agents (e.g. python-agent-3-10-5 -> python:3.10.5-slim,
+  # python-agent-3-12 -> python:3.12-slim) are dynamically provisioned on the
+  # Jenkins Kubernetes cloud with isolated python, kaniko, and trivy containers.
+  nodejs:
+    podName: nodejs-agent
+    customJenkinsLabels: "nodejs-agent"
+    additionalContainers:
+      - sideContainerName: node
+        image: {repository: node, tag: "22-bookworm-slim"}
+        command: sleep
+        args: "8640000"
+        TTYEnabled: true
+        privileged: false
+        resources:
+          requests: {cpu: 100m, memory: 2Gi}
+          limits: {memory: 4Gi}
+      - sideContainerName: kaniko
+        image: {repository: gcr.io/kaniko-project/executor, tag: "debug"}
+        command: /busybox/sh
+        args: "-c 'mkdir -p /bin && ln -sf /busybox/* /bin/ && while true; do /busybox/sleep 3600; done'"
+        TTYEnabled: true
+        privileged: false
+        resources:
+          requests: {cpu: 250m, memory: 1Gi}
+          limits: {memory: 4Gi}
+      - sideContainerName: trivy
+        image: {repository: aquasec/trivy, tag: "latest"}
+        command: sleep
+        args: "8640000"
+        TTYEnabled: true
+        privileged: false
+        resources:
+          requests: {cpu: 100m, memory: 2Gi}
+          limits: {memory: 2Gi}
+  terraform:
+    podName: terraform-agent
+    customJenkinsLabels: "terraform-agent"
+    additionalContainers:
+      - sideContainerName: terraform
+        image: {repository: hashicorp/terraform, tag: "1.9"}
+        command: /bin/sh
+        args: "-c 'sleep 8640000'"
+        TTYEnabled: true
+        privileged: false
+        resources:
+          requests: {cpu: 100m, memory: 1Gi}
+          limits: {memory: 2Gi}
+      - sideContainerName: trivy
+        image: {repository: aquasec/trivy, tag: "latest"}
+        command: sleep
+        args: "8640000"
+        TTYEnabled: true
+        privileged: false
+        resources:
+          requests: {cpu: 100m, memory: 1Gi}
+          limits: {memory: 2Gi}

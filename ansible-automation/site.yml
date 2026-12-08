@@ -1,0 +1,218 @@
+- name: Provision dedicated CI/CD stack (CNPG, SonarQube, Nexus, Harbor, Argo CD, Jenkins)
+  hosts: "{{ target_hosts | default('k8s_control') }}"
+  gather_facts: false
+  become: yes
+  vars_files:
+    - config.yml
+  vars:
+    remote_bootstrap_dir: "/tmp/devforge-bootstrap-{{ subscription_id | default('default') }}"
+    remote_bootstrap_script: "{{ remote_bootstrap_dir }}/bootstrap.py"
+    remote_bootstrap_json: "{{ remote_bootstrap_dir }}/bootstrap-output.json"
+  environment:
+    SONAR_NS: "{{ sonar_namespace }}"
+    NEXUS_NS: "{{ nexus_namespace }}"
+    HARBOR_NS: "{{ harbor_namespace }}"
+    JENKINS_NS: "{{ jenkins_namespace }}"
+    ARGOCD_NS: "{{ argocd_namespace if (install_argocd | bool) else '' }}"
+    HARBOR_PROJECT: "{{ harbor_project }}"
+    TOOL_PUBLIC_HOST: "{{ tool_public_host | default('') }}"
+    SUBSCRIPTION_ID: "{{ subscription_id | default('default') }}"
+    INFRASTRUCTURE_ID: "{{ infrastructure_id | default('provider-cluster-01') }}"
+    TENANT_NAMESPACE: "{{ namespace | default(jenkins_namespace) }}"
+    JENKINS_CHART_VERSION: "{{ jenkins_version }}"
+    ARGOCD_CHART_VERSION: "{{ argocd_version }}"
+    SONAR_CHART_VERSION: "{{ sonar_version }}"
+    HARBOR_CHART_VERSION: "{{ harbor_version }}"
+    BOOTSTRAP_JSON_PATH: "{{ remote_bootstrap_json }}"
+  tasks:
+    - name: Preflight check access to Kubernetes cluster
+      ansible.builtin.command: kubectl cluster-info
+      changed_when: false
+
+    - name: Preflight check Helm installation
+      ansible.builtin.command: helm version --short
+      changed_when: false
+
+    - name: Create remote bootstrap working directory
+      ansible.builtin.file:
+        path: "{{ remote_bootstrap_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Copy bootstrap helper script to target host
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/scripts/bootstrap.py"
+        dest: "{{ remote_bootstrap_script }}"
+        mode: "0700"
+
+    - name: Register Helm chart repositories
+      ansible.builtin.command:
+        argv: [helm, repo, add, "{{ item.name }}", "{{ item.url }}", --force-update]
+      loop:
+        - {name: cnpg, url: "https://cloudnative-pg.github.io/charts"}
+        - {name: sonarqube, url: "https://SonarSource.github.io/helm-chart-sonarqube"}
+        - {name: harbor, url: "https://helm.goharbor.io"}
+        - {name: jenkins, url: "https://charts.jenkins.io"}
+        - {name: argo, url: "https://argoproj.github.io/argo-helm"}
+
+    - name: Refresh Helm chart indexes
+      ansible.builtin.command: helm repo update
+
+    - name: Prepare isolated tenant namespaces and bootstrap Secrets
+      ansible.builtin.command:
+        argv: ["{{ ansible_python_interpreter | default('python3') }}", "{{ remote_bootstrap_script }}", prepare]
+
+    - name: Check if CloudNativePG CRD already exists cluster-wide
+      ansible.builtin.command: kubectl get crd clusters.postgresql.cnpg.io
+      register: cnpg_crd_check
+      failed_when: false
+      changed_when: false
+
+    - name: Install CloudNativePG operator
+      when: (install_cnpg_operator | bool) and (cnpg_crd_check.rc != 0)
+      ansible.builtin.command:
+        argv:
+          - helm
+          - upgrade
+          - --install
+          - cnpg
+          - cnpg/cloudnative-pg
+          - -n
+          - "{{ cnpg_namespace }}"
+          - --create-namespace
+          - --version
+          - "{{ cnpg_version }}"
+          - --wait
+          - --timeout
+          - 10m
+
+    - name: Apply SonarQube PostgreSQL database and Nexus workload
+      ansible.builtin.command:
+        argv: [kubectl, apply, -f, "-"]
+        stdin: "{{ lookup('template', item) }}"
+      loop:
+        - manifests/database.yml.j2
+        - manifests/nexus.yml.j2
+
+    - name: Wait for SonarQube PostgreSQL database readiness
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - -n
+          - "{{ sonar_namespace }}"
+          - wait
+          - --for=condition=Ready
+          - cluster.postgresql.cnpg.io/sonar-db
+          - --timeout=15m
+
+    - name: Install SonarQube and Harbor via Helm
+      ansible.builtin.command:
+        argv:
+          - helm
+          - upgrade
+          - --install
+          - "{{ item.release }}"
+          - "{{ item.chart }}"
+          - -n
+          - "{{ item.ns }}"
+          - --version
+          - "{{ item.version }}"
+          - --wait
+          - --timeout
+          - 20m
+          - -f
+          - "-"
+        stdin: "{{ lookup('template', 'values/' ~ item.template ~ '.yml.j2') }}"
+      loop:
+        - {release: "{{ sonarqube_release_name | default('sonarqube') }}", template: sonarqube, chart: sonarqube/sonarqube, ns: "{{ sonar_namespace }}", version: "{{ sonar_version }}"}
+        - {release: "{{ harbor_release_name | default('harbor') }}", template: harbor, chart: harbor/harbor, ns: "{{ harbor_namespace }}", version: "{{ harbor_version }}"}
+
+    - name: Install Argo CD GitOps controller via Helm
+      when: install_argocd | bool
+      ansible.builtin.command:
+        argv:
+          - helm
+          - upgrade
+          - --install
+          - "{{ argocd_release_name | default('argocd') }}"
+          - argo/argo-cd
+          - -n
+          - "{{ argocd_namespace }}"
+          - --version
+          - "{{ argocd_version }}"
+          - --wait
+          - --timeout
+          - 15m
+          - -f
+          - "-"
+        stdin: "{{ lookup('template', 'values/argocd.yml.j2') }}"
+
+    - name: Wait for Nexus StatefulSet rollout
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - -n
+          - "{{ nexus_namespace }}"
+          - rollout
+          - status
+          - statefulset/nexus
+          - --timeout=15m
+
+    - name: Provision and validate SonarQube, Nexus, and Harbor service credentials
+      ansible.builtin.command:
+        argv: ["{{ ansible_python_interpreter | default('python3') }}", "{{ remote_bootstrap_script }}", connect]
+
+    - name: Read Jenkins integration Secret revision
+      ansible.builtin.command:
+        argv: [kubectl, -n, "{{ jenkins_namespace }}", get, secret, ci-integrations, -o, "jsonpath={.metadata.resourceVersion}"]
+      register: integrations_revision
+      changed_when: false
+
+    - name: Detect optional GitHub credential Secret revision
+      ansible.builtin.command:
+        argv: [kubectl, -n, "{{ jenkins_namespace }}", get, secret, ci-github, --ignore-not-found, -o, "jsonpath={.metadata.resourceVersion}"]
+      register: github_revision
+      changed_when: false
+
+    - name: Install Jenkins controller, plugins, and JCasC configuration
+      ansible.builtin.command:
+        argv:
+          - helm
+          - upgrade
+          - --install
+          - "{{ jenkins_release_name | default('jenkins') }}"
+          - jenkins/jenkins
+          - -n
+          - "{{ jenkins_namespace }}"
+          - --version
+          - "{{ jenkins_version }}"
+          - --wait
+          - --timeout
+          - 25m
+          - -f
+          - "-"
+        stdin: "{{ lookup('template', 'values/jenkins.yml.j2') }}"
+
+    - name: Verify Jenkins credentials, active plugins, and SonarQube webhook
+      ansible.builtin.command:
+        argv: ["{{ ansible_python_interpreter | default('python3') }}", "{{ remote_bootstrap_script }}", verify]
+      changed_when: false
+
+    - name: Export provisioned tool endpoints and API tokens for SaaS control plane
+      when: (bootstrap_output_path | default('')) | length > 0
+      ansible.builtin.command:
+        argv: ["{{ ansible_python_interpreter | default('python3') }}", "{{ remote_bootstrap_script }}", export]
+      changed_when: false
+
+    - name: Fetch bootstrap JSON output to Celery provisioning worker path
+      when: (bootstrap_output_path | default('')) | length > 0
+      ansible.builtin.fetch:
+        src: "{{ remote_bootstrap_json }}"
+        dest: "{{ bootstrap_output_path }}"
+        flat: true
+
+    - name: Clean temporary bootstrap files from target host
+      ansible.builtin.file:
+        path: "{{ remote_bootstrap_dir }}"
+        state: absent
+      changed_when: false

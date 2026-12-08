@@ -1,0 +1,90 @@
+# Tenant Isolation Kubernetes Template
+# Parameterized by Ansible using {{ namespace }} and {{ subscription_id }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tenant-{{ subscription_id }}
+  labels:
+    devforge.io/tenant-subscription: "{{ subscription_id }}"
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: tenant-quota
+  namespace: tenant-{{ subscription_id }}
+spec:
+  hard:
+    requests.cpu: "8"
+    requests.memory: "16Gi"
+    limits.cpu: "16"
+    limits.memory: "32Gi"
+    pods: "40"
+    persistentvolumeclaims: "10"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: tenant-limits
+  namespace: tenant-{{ subscription_id }}
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: "1"
+        memory: "1Gi"
+      defaultRequest:
+        cpu: "250m"
+        memory: "512Mi"
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-tenant-namespace
+  namespace: tenant-{{ subscription_id }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tenant-{{ subscription_id }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cicd-saas-control-plane
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tenant-{{ subscription_id }}
+    - ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tenant-deployer
+  namespace: tenant-{{ subscription_id }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tenant-deployer-admin
+  namespace: tenant-{{ subscription_id }}
+subjects:
+  - kind: ServiceAccount
+    name: tenant-deployer
+    namespace: tenant-{{ subscription_id }}
+roleRef:
+  kind: ClusterRole
+  name: edit
+  apiGroup: rbac.authorization.k8s.io

@@ -1,0 +1,14 @@
+fullnameOverride: sonarqube
+community: {enabled: true}
+postgresql: {enabled: false}
+jdbcOverwrite:
+  enabled: true
+  jdbcUrl: jdbc:postgresql://sonar-db-rw.{{ sonar_namespace }}.svc:5432/sonardb
+  jdbcUsername: sonaruser
+  jdbcSecretName: sonar-db-app
+  jdbcSecretPasswordKey: password
+monitoringPasscodeSecretName: ci-bootstrap
+monitoringPasscodeSecretKey: monitoring
+service: {type: NodePort}
+sonarProperties:
+  sonar.webhooks.allowLocalhost: "true"

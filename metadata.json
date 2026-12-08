@@ -1,0 +1,6 @@
+{
+  "name": "Harness CI/CD SaaS Platform",
+  "description": "Multi-tenant subscription-based CI/CD SaaS platform with visual Pipeline Studio, SonarQube Build Reports & Analysis, AI Copilot, dedicated Jenkins & Argo CD provisioning via Ansible, GitHub webhooks, and GitOps continuous delivery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

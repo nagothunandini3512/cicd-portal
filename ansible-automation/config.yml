@@ -1,0 +1,33 @@
+# Default settings for jenkins-tools + Argo CD provisioning.
+# When triggered per SaaS subscription, backend extravars override namespaces and project names automatically.
+target_hosts: k8s_control
+
+cnpg_namespace: cnpg-system
+sonar_namespace: sonar
+nexus_namespace: nexus
+harbor_namespace: harbor
+jenkins_namespace: jenkins
+argocd_namespace: argocd
+
+
+cnpg_version: "0.26.0"
+sonar_version: "2025.5.0"
+harbor_version: "1.19.4"
+jenkins_version: "5.13.5"
+argocd_version: "10.19.1"
+nexus_image: "sonatype/nexus3:3.88.2"
+
+# Empty uses the cluster default StorageClass (e.g. Longhorn).
+storage_class: ""
+sonar_db_instances: 2
+harbor_project: ci
+
+install_cnpg_operator: true
+install_argocd: true
+
+# NodePort lets the VM-hosted FastAPI/Celery backend reach tenant Jenkins & Argo CD directly.
+# In-cluster Jenkins <-> SonarQube <-> Nexus <-> Harbor traffic continues using ClusterIP DNS.
+jenkins_service_type: NodePort
+argocd_service_type: NodePort
+tool_public_host: ""
+bootstrap_output_path: ""

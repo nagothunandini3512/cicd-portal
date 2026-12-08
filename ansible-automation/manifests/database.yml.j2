@@ -1,0 +1,16 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: sonar-db
+  namespace: {{ sonar_namespace }}
+spec:
+  instances: {{ sonar_db_instances }}
+  storage:
+    size: 8Gi
+{% if storage_class %}
+    storageClass: {{ storage_class }}
+{% endif %}
+  bootstrap:
+    initdb:
+      database: sonardb
+      owner: sonaruser
